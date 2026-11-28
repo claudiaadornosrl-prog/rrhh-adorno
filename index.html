@@ -5531,7 +5531,8 @@ async function abrirModalPagoVacaciones(mov, totalDisp, calc) {
             <div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);font-size:13px;line-height:1.7;">
               <div>Promedio mensual (fijo + comisión): <strong>${fmt(calc.promedio_mensual)}</strong></div>
               <div>Sueldo diario (÷ 30): <strong>${fmt(calc.sueldo_diario)}</strong></div>
-              <div>${mov.dias} día${mov.dias===1?'':'s'} × diario × 1.20 (adicional legal): <strong style="color:var(--accent2);font-size:15px;">${fmt(calc.importe_sugerido)}</strong></div>
+              ${calc.oficina ? `<div>Oficina: ${mov.dias} día${mov.dias===1?'':'s'} hábil${mov.dias===1?'':'es'} = <strong>${Number(calc.dias_corridos).toLocaleString('es-AR')} días corridos</strong> (una semana de 5 hábiles se paga entera, 7 días)</div>` : ''}
+              <div>${calc.oficina ? Number(calc.dias_corridos).toLocaleString('es-AR') + ' días corridos' : mov.dias + ' día' + (mov.dias===1?'':'s')} × diario × 1.20 (adicional legal): <strong style="color:var(--accent2);font-size:15px;">${fmt(calc.importe_sugerido)}</strong></div>
             </div>
           </div>
 
@@ -25120,7 +25121,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=77"></script>
+<script src="manuales.js?v=78"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>

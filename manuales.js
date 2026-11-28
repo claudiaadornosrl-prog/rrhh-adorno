@@ -315,6 +315,7 @@ const MANUAL_ADMIN = [
     pasos: [
       'Pestañas: ⏳ Pendientes (aprobar/rechazar; avisa si se superpone con otra del local), ✅ Próximas, 🧮 Saldos (días correspondientes / tomados / pendientes por año) y 📋 Historial. Íconos: ➕ asignar directo, 💵 pagar días sin tomarlos, 📥 carga masiva.',
       'Los saldos del año se generan solos a partir de julio (cron) según la antigüedad al 31/12: menos de 5 años 14 días, 5 a 9 → 21, 10 a 19 → 28, 20 o más → 35 (Oficina en días hábiles: 10/15/20/25). Las tomas descuentan primero del año más viejo.',
+      'Pago de días sin tomar (máximo una semana por año, y solo si el año tiene al menos 3 semanas): al aprobarlo, el sistema sugiere el importe = promedio de fijo + comisión de las últimas 3 liquidaciones ÷ 30 × días × 1,20, y se puede corregir antes de guardar. En Oficina los días se piden en hábiles pero se pagan corridos: 5 días hábiles = la semana entera = 7 días (desde el 28-nov-2026).',
       'Cada toma o pago genera su papel de conformidad para firmar; vuelve por mail con QR y queda archivado en Documentos.',
     ],
     img: null,
