@@ -11783,6 +11783,10 @@ async function procesarMes(periodo, local = null) {
           }
         }
 
+        // (30-nov-2026, JP) HOY todavía no terminó: sin fichada puede ser que su turno no empezó
+        // (turno tarde) y con una sola fichada está trabajando. Ni 'ausente' ni 'falta_fichada':
+        // el día se define al procesar desde mañana, cuando se sabe si la fichada falta de verdad.
+        if (fecha === _hoyLocal && fichs.length < 2) continue;
         if (!hayFichada) {
           estado = 'ausente';
           // Ausencias NO van al banco — se descuentan directo del sueldo (días no pagos).
@@ -25232,7 +25236,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=80"></script>
+<script src="manuales.js?v=81"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
