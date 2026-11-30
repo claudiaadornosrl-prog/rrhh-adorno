@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v560-hoy-no-ausente';
+const CACHE_VERSION = 'rrhh-v561-tablas-buscador';
 const ASSETS = [
   './',
   './index.html',
