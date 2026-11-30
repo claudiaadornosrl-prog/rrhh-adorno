@@ -11171,6 +11171,21 @@ async function cerrarMes(periodo, local, opts = {}) {
     );
   }
 
+  // (30-nov-2026, JP) 🔔 Aviso a cada colaboradora del local: sus fichadas del mes quedaron cerradas.
+  // Reemplaza al botón 📱 de WhatsApp del Resumen mensual (ya todas tienen la app). No frena el cierre si falla.
+  (async () => {
+    try {
+      const [_ay, _am] = periodo.split('-').map(Number);
+      const _mesTxt = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][_am - 1];
+      const { data: _emps } = await sb.from('rrhh_empleados').select('id, ficha').eq('estado', 'activo').eq('local', local);
+      for (const _e of (_emps || []).filter(e => e.ficha !== false)) {
+        enviarPush(_e.id, `🔒 Tus fichadas de ${_mesTxt} están cerradas`,
+          `Ya se cerró la asistencia de ${_mesTxt}. Si querés ver cómo te quedó el mes, entrá a Mi calendario y andá a ${_mesTxt}.`,
+          { url: './#mi-calendario', tag: 'mes-cerrado-' + periodo });
+      }
+    } catch (_e) { console.warn('[cerrarMes→aviso chicas]', _e); }
+  })();
+
   return { movimientos: movimientos.length, minutos_total: minutosTotal };
 }
 
@@ -11401,7 +11416,6 @@ async function renderResumenContent() {
           <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:right;">Δ banco</th>
           <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:right;" title="Tardanzas + salidas tempranas del mes. Si pasan de 60 min, al cerrar se descuenta TODO del banco">Al cierre</th>
           <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:center;">🎖 Premio</th>
-          <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:center;">📱</th>
         </tr>
       </thead>
       <tbody>
@@ -11438,12 +11452,9 @@ async function renderResumenContent() {
                 else { bg = '#d1faf1'; color = '#0d9488'; label = `✓ ${err}/${max}`; }
                 return `<span style="background:${bg};color:${color};padding:3px 9px;border-radius:99px;font-weight:600;white-space:nowrap;">${label}</span>`;
               })()}</td>
-              <td style="padding:8px 12px;text-align:center;">
-                <button onclick="event.stopPropagation();waResumenAsistencia(${e.id})" title="Enviar resumen del mes por WhatsApp" style="background:#25d366;color:white;border:none;border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer;">📱</button>
-              </td>
             </tr>
             <tr id="detalle-${e.id}" style="display:none;background:#fafafa;">
-              <td colspan="14" style="padding:0;">
+              <td colspan="13" style="padding:0;">
                 <div id="detalle-cont-${e.id}" style="padding:16px 20px;">
                   <div class="spinner"></div>
                 </div>
@@ -25221,7 +25232,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=79"></script>
+<script src="manuales.js?v=80"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
