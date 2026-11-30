@@ -9982,6 +9982,9 @@ async function rechazarReporteTurno(id) {
 async function renderAsisTab() {
   const cont = document.getElementById('asis-content');
   if (!cont) return;
+  // (30-nov-2026, JP) Vaciar los filtros de la pestaña anterior ANTES de dibujar: si quedaban en el slot,
+  // getElementById encontraba los botones viejos (candado de Cerrar mes) y la barra nueva quedaba sin candado.
+  { const _slot = document.getElementById('asis-filtros-slot'); if (_slot) _slot.innerHTML = ''; }
   if      (asisState.tab === 'calendario') await renderCalendario(cont);
   else if (asisState.tab === 'fichadas')   await renderFichadas(cont);
   else if (asisState.tab === 'resumen')    await renderResumenMensual(cont);
