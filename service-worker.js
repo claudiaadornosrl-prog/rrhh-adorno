@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v555-fichas';
+const CACHE_VERSION = 'rrhh-v556-cache-propia';
 const ASSETS = [
   './',
   './index.html',
@@ -39,7 +39,7 @@ self.addEventListener('message', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith('rrhh-') && k !== CACHE_VERSION).map((k) => caches.delete(k)))   // (29-nov-2026, pedido de Infra con OK de JP) solo las propias: el dominio es compartido
     )
   );
   self.clients.claim();
