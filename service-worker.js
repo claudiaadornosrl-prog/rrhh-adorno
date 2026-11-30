@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v554-pago-vac-oficina';
+const CACHE_VERSION = 'rrhh-v555-fichas';
 const ASSETS = [
   './',
   './index.html',

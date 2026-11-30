@@ -841,7 +841,7 @@ window.ADORNO_SSO = (function () {
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/hub/banner.css?v=4"><!-- banner común de los módulos (infra, 11-nov-2026) -->
-<link rel="stylesheet" href="styles.css?v=64">
+<link rel="stylesheet" href="styles.css?v=65">
 </head>
 <body>
 
@@ -5495,70 +5495,85 @@ async function abrirModalPagoVacaciones(mov, totalDisp, calc) {
   const perAnt = `${m===0 ? y-1 : y}-${String((m===0 ? 12 : m)).padStart(2,'0')}-01`;
   const perSig = `${m===11 ? y+1 : y}-${String((m===11 ? 1 : m+2)).padStart(2,'0')}-01`;
 
+  // a quién corresponde, para el encabezado de la ficha
+  const { data: emp } = await sb.from('rrhh_empleados').select('apellido, nombre, local').eq('id', mov.empleado_id).maybeSingle();
   return new Promise(resolve => {
     const tablaMeses = (calc.meses || []).map(x =>
-      `<tr><td style="padding:4px 8px;font-family:monospace;font-size:11px;">${x.periodo}</td>
-           <td style="padding:4px 8px;text-align:right;font-family:monospace;font-size:11px;">${fmt(x.fijo)}</td>
-           <td style="padding:4px 8px;text-align:right;font-family:monospace;font-size:11px;">${fmt(x.comision)}</td>
-           <td style="padding:4px 8px;text-align:right;font-family:monospace;font-size:12px;font-weight:600;">${fmt(x.total)}</td></tr>`
+      `<tr><td style="padding:7px 8px;font-size:13.5px;">${mesLabel(x.periodo + '-01')}</td>
+           <td style="padding:7px 8px;text-align:right;font-size:13.5px;font-variant-numeric:tabular-nums;">${fmt(x.fijo)}</td>
+           <td style="padding:7px 8px;text-align:right;font-size:13.5px;font-variant-numeric:tabular-nums;">${fmt(x.comision)}</td>
+           <td style="padding:7px 8px;text-align:right;font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;">${fmt(x.total)}</td></tr>`
     ).join('');
     const advMeses = calc.meses_encontrados < 3
       ? `<div style="background:#fef3c7;color:#92400e;padding:8px 12px;border-radius:6px;font-size:12px;margin-top:8px;">
            ⚠ Solo se encontraron <strong>${calc.meses_encontrados}</strong> liquidaciones (menos de 3). El promedio puede no ser representativo.
          </div>` : '';
+    // (29-nov-2026, JP) ficha con el formato nuevo: encabezado del color del módulo con a quién corresponde, la tabla y
+    // la cuenta en tarjetas, el importe sugerido destacado y el pie con los botones.
+    const diasTxt = calc.oficina ? `${mov.dias} día${mov.dias===1?'':'s'} hábil${mov.dias===1?'':'es'}` : `${mov.dias} día${mov.dias===1?'':'s'}`;
+    const corridos = calc.oficina ? Number(calc.dias_corridos).toLocaleString('es-AR') : String(mov.dias);
     const html = `
       <div class="modal-bg" id="pago-vac-modal" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">
-        <div class="modal" style="background:white;border-radius:12px;padding:24px;max-width:600px;width:100%;max-height:90vh;overflow-y:auto;">
-          <h3 style="margin:0 0 4px;">💵 Aprobar pago de vacaciones</h3>
-          <p style="margin:0 0 16px;color:var(--muted);font-size:13px;">
-            ${mov.dias} día${mov.dias===1?'':'s'} · ${totalDisp} disponible${totalDisp===1?'':'s'} en saldo · FIFO
-          </p>
-
-          <div style="background:#f9fafb;padding:12px;border-radius:8px;margin-bottom:12px;">
-            <div style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">Desglose del cálculo</div>
-            <table style="width:100%;border-collapse:collapse;">
-              <thead>
-                <tr style="border-bottom:1px solid var(--border);">
-                  <th style="padding:4px 8px;text-align:left;font-size:11px;color:var(--muted);text-transform:uppercase;">Mes</th>
-                  <th style="padding:4px 8px;text-align:right;font-size:11px;color:var(--muted);text-transform:uppercase;">Fijo</th>
-                  <th style="padding:4px 8px;text-align:right;font-size:11px;color:var(--muted);text-transform:uppercase;">Comisión</th>
-                  <th style="padding:4px 8px;text-align:right;font-size:11px;color:var(--muted);text-transform:uppercase;">Total</th>
-                </tr>
-              </thead>
-              <tbody>${tablaMeses}</tbody>
-            </table>
-            ${advMeses}
-            <div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);font-size:13px;line-height:1.7;">
-              <div>Promedio mensual (fijo + comisión): <strong>${fmt(calc.promedio_mensual)}</strong></div>
-              <div>Sueldo diario (÷ 30): <strong>${fmt(calc.sueldo_diario)}</strong></div>
-              ${calc.oficina ? `<div>Oficina: ${mov.dias} día${mov.dias===1?'':'s'} hábil${mov.dias===1?'':'es'} = <strong>${Number(calc.dias_corridos).toLocaleString('es-AR')} días corridos</strong> (una semana de 5 hábiles se paga entera, 7 días)</div>` : ''}
-              <div>${calc.oficina ? Number(calc.dias_corridos).toLocaleString('es-AR') + ' días corridos' : mov.dias + ' día' + (mov.dias===1?'':'s')} × diario × 1.20 (adicional legal): <strong style="color:var(--accent2);font-size:15px;">${fmt(calc.importe_sugerido)}</strong></div>
+        <div class="modal ficha" style="background:white;border-radius:18px;padding:0 20px 0;max-width:600px;width:100%;max-height:90vh;overflow-y:auto;">
+          <div class="ficha-cab">
+            <h3>💵 Aprobar pago de vacaciones</h3>
+            <div class="ficha-chips">
+              ${emp ? `<span class="ficha-chip">${escapeHtml(emp.apellido || '')}${emp.nombre ? ', ' + escapeHtml(emp.nombre) : ''}</span>` : ''}
+              ${emp?.local ? `<span class="ficha-chip">${escapeHtml(NOMBRE_LOCAL[emp.local] || emp.local)}</span>` : ''}
+              <span class="ficha-chip">${diasTxt}</span>
+              <span class="ficha-chip">${totalDisp} disponible${totalDisp===1?'':'s'} en saldo</span>
             </div>
           </div>
 
-          <div style="display:grid;gap:12px;margin-bottom:16px;">
+          <div style="display:grid;gap:14px;">
+            <div class="ficha-panel">
+              <div class="ficha-tit">Últimas 3 liquidaciones</div>
+              <table style="width:100%;border-collapse:collapse;">
+                <thead>
+                  <tr style="border-bottom:2px solid var(--mod);">
+                    <th style="padding:6px 8px;text-align:left;font-size:11.5px;color:#374151;text-transform:uppercase;">Mes</th>
+                    <th style="padding:6px 8px;text-align:right;font-size:11.5px;color:#374151;text-transform:uppercase;">Fijo</th>
+                    <th style="padding:6px 8px;text-align:right;font-size:11.5px;color:#374151;text-transform:uppercase;">Comisión</th>
+                    <th style="padding:6px 8px;text-align:right;font-size:11.5px;color:#374151;text-transform:uppercase;">Total</th>
+                  </tr>
+                </thead>
+                <tbody>${tablaMeses}</tbody>
+              </table>
+              ${advMeses}
+            </div>
+
+            <div class="ficha-panel">
+              <div class="ficha-tit">Cuenta</div>
+              <div class="ficha-linea"><span>Promedio mensual (fijo + comisión)</span><b>${fmt(calc.promedio_mensual)}</b></div>
+              <div class="ficha-linea"><span>Sueldo diario (÷ 30)</span><b>${fmt(calc.sueldo_diario)}</b></div>
+              <div class="ficha-linea"><span>Días a pagar${calc.oficina ? ` <span class="ficha-nota">· ${diasTxt} = la semana entera</span>` : ''}</span><b>${corridos} día${corridos==='1'?'':'s'}${calc.oficina ? ' corridos' : ''}</b></div>
+              <div class="ficha-linea"><span>Adicional legal</span><b>× 1,20</b></div>
+            </div>
+
+            <div class="ficha-resultado"><span>Importe sugerido</span><span class="v">${fmt(calc.importe_sugerido)}</span></div>
+
             <div>
-              <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;font-weight:600;">Importe final a pagar *</label>
+              <label style="display:block;font-size:13px;margin-bottom:6px;">Importe final a pagar *</label>
               <div style="display:flex;align-items:center;gap:8px;">
-                <span style="font-size:16px;color:var(--muted);">$</span>
+                <span style="font-size:17px;font-weight:700;color:var(--mod-osc);">$</span>
                 <input type="number" id="pago-vac-importe" step="0.01" min="0"
                        value="${(calc.importe_sugerido || 0).toFixed(2)}"
-                       style="flex:1;padding:10px;border:2px solid var(--accent2);border-radius:8px;font-family:monospace;font-size:16px;font-weight:600;">
+                       style="flex:1;padding:10px 16px;border:2px solid var(--mod);font-size:17px;font-weight:700;color:#1a1a2e;">
               </div>
-              <div style="font-size:11px;color:var(--muted);margin-top:4px;">Podés editarlo antes de aprobar. Es el monto que se suma a la liquidación del mes elegido.</div>
+              <div class="ficha-nota" style="margin-top:5px;">Podés corregirlo antes de aprobar. Es el monto que se suma a la liquidación del mes elegido.</div>
             </div>
             <div>
-              <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;font-weight:600;">Imputar a liquidación de *</label>
-              <select id="pago-vac-periodo" style="width:100%;padding:9px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:white;">
+              <label style="display:block;font-size:13px;margin-bottom:6px;">Imputar a la liquidación de *</label>
+              <select id="pago-vac-periodo" style="width:100%;padding:10px;font-size:14px;">
                 <option value="${perAnt}">${mesLabel(perAnt)}</option>
                 <option value="${perActual}" selected>${mesLabel(perActual)} (mes actual)</option>
                 <option value="${perSig}">${mesLabel(perSig)}</option>
               </select>
-              <div style="font-size:11px;color:var(--muted);margin-top:4px;">En la grilla de sueldos aparece en la columna <strong>Vac. Pago</strong> y suma al Total.</div>
+              <div class="ficha-nota" style="margin-top:5px;">En la grilla de sueldos aparece en la columna <strong>Vac. Pago</strong> y suma al Total.</div>
             </div>
           </div>
 
-          <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <div class="ficha-pie">
             <button class="btn" id="pago-vac-cancel">Cancelar</button>
             <button class="btn primary" id="pago-vac-ok">✓ Aprobar y guardar</button>
           </div>
@@ -24361,6 +24376,88 @@ function closeModal() {
   }
 }
 
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════
+// (29-nov-2026, JP) FICHAS con el mismo formato (propuesta A, con el color del módulo). Toda ventana que se abre arriba
+// de la pantalla (las armadas a mano, las de openModal y las de elegir) pasa por acá: la caja blanca recibe la clase
+// .ficha, el título (y la bajada corta que le sigue, si la hay) va al encabezado .ficha-cab y la fila de botones del
+// final al pie .ficha-pie. No cambia ningún id ni evento: solo mueve el título y la fila de botones dentro de la misma
+// caja. Los estilos están en styles.css (FICHAS). Se puede llamar las veces que sea: lo que ya está armado no se toca.
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════
+function armarFicha(caja) {
+  if (!caja || caja.classList.contains('amfa-caja') || caja.classList.contains('modal')
+      && caja.parentElement?.classList.contains('modal-backdrop')) return;
+  if (!caja.classList.contains('ficha') && getComputedStyle(caja).backgroundColor !== 'rgb(255, 255, 255)') return;
+  const esX = el => el.tagName === 'BUTTON' && el.textContent.trim().length <= 2;
+  const esBajada = el => el && /^(P|DIV|SMALL)$/.test(el.tagName) && !el.querySelector('input,select,textarea,table,button,img,canvas,video')
+    && el.textContent.trim().length > 0 && el.textContent.trim().length < 240 && parseFloat(getComputedStyle(el).fontSize) <= 14;
+  caja.classList.add('ficha');
+  const cs = getComputedStyle(caja);
+  const pT = parseFloat(cs.paddingTop) || 0, pR = parseFloat(cs.paddingRight) || 0, pB = parseFloat(cs.paddingBottom) || 0, pL = parseFloat(cs.paddingLeft) || 0;
+  const x = [...caja.children].find(esX);
+  if (x && getComputedStyle(x).position === 'absolute') x.classList.add('ficha-x');
+  // ── encabezado ──
+  let banda = caja.querySelector(':scope > .ficha-cab');
+  if (!banda) {
+    let cab = null, fila = null, nodo = caja;
+    for (let n = 0; n < 3 && !cab; n++) {
+      const pri = [...nodo.children].find(el => !esX(el) && !/^(STYLE|SCRIPT|INPUT|TEMPLATE)$/.test(el.tagName));
+      if (!pri) break;
+      if (/^H[23]$/.test(pri.tagName)) { cab = pri; break; }
+      if (pri.classList.contains('card-header')) { fila = pri; cab = pri; break; }
+      if (pri.tagName !== 'DIV') break;
+      if (getComputedStyle(pri).display === 'flex' && pri.querySelector(':scope > h2, :scope > h3, :scope > div > h2, :scope > div > h3')) { fila = pri; cab = pri; break; }
+      nodo = pri;
+    }
+    if (cab) {
+      if (fila && fila.classList.contains('card-header')) banda = fila;
+      else {
+        const sub = !fila && esBajada(cab.nextElementSibling) ? cab.nextElementSibling : null;
+        banda = document.createElement('div');
+        banda.appendChild(cab); if (sub) banda.appendChild(sub);
+        const ref = [...caja.childNodes].find(c => c.nodeType === 1 && !esX(c)) || null;
+        caja.insertBefore(banda, ref);
+      }
+      banda.classList.add('ficha-cab');
+    }
+  }
+  if (banda) banda.style.setProperty('margin', `${-pT}px ${-pR}px 18px ${-pL}px`, 'important');
+  // ── pie: la última fila que tiene solo botones ──
+  let pie = caja.querySelector(':scope > .ficha-pie');
+  if (!pie) {
+    let nodo = caja;
+    for (let n = 0; n < 3 && !pie; n++) {
+      const hijos = [...nodo.children].filter(el => !/^(STYLE|SCRIPT|TEMPLATE)$/.test(el.tagName));
+      const ult = hijos[hijos.length - 1];
+      if (!ult || ult === banda || ult.tagName !== 'DIV') break;
+      const kids = [...ult.children];
+      if (kids.length && kids.length <= 5 && kids.every(k => k.tagName === 'BUTTON' || k.tagName === 'A' && k.classList.contains('btn'))
+          && ult.textContent.trim().length < 120 && getComputedStyle(ult).display === 'flex') { pie = ult; break; }
+      nodo = ult;
+    }
+    if (pie) { if (pie.parentElement !== caja) caja.appendChild(pie); pie.classList.add('ficha-pie'); }
+  }
+  if (pie) pie.style.setProperty('margin', `18px ${-pR}px ${-pB}px ${-pL}px`, 'important');
+}
+// Al abrirse (o redibujarse) una ventana arriba de la pantalla, se arma su ficha.
+(function vigilarFichas() {
+  let pendiente = false;
+  const revisar = () => {
+    pendiente = false;
+    for (const capa of document.body.children) {
+      if (capa.classList.contains('modal-backdrop') || capa.id === 'toast' || capa.classList.contains('ab-banner')) continue;
+      const s = capa.style;
+      if (!(capa.id === 'global-modal' || s.position === 'fixed' || capa.classList.contains('modal-bg'))) continue;
+      if (getComputedStyle(capa).position !== 'fixed') continue;
+      const r = capa.getBoundingClientRect();   // solo las capas que tapan toda la pantalla (no Clodi ni avisos)
+      if (r.width < innerWidth * 0.9 || r.height < innerHeight * 0.9) continue;
+      const caja = capa.firstElementChild;
+      if (caja) armarFicha(caja);   // arma lo que falte; lo ya armado solo reajusta márgenes
+    }
+  };
+  new MutationObserver(() => { if (!pendiente) { pendiente = true; requestAnimationFrame(revisar); } })
+    .observe(document.body, { childList: true, subtree: true });
+})();
+
 function openModal(html, maxWidth) {
   let modal = document.getElementById('global-modal');
   if (!modal) {
@@ -25121,7 +25218,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=78"></script>
+<script src="manuales.js?v=79"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
