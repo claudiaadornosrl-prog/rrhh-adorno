@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v561-tablas-buscador';
+const CACHE_VERSION = 'rrhh-v562-clodi-tanda3';
 const ASSETS = [
   './',
   './index.html',

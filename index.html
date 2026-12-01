@@ -8265,6 +8265,239 @@ window.ADORNO_ACCIONES = (window.ADORNO_ACCIONES || []).concat([
   },
 }]);
 
+// ═══ Clodi · acciones de formularios · tanda 3 · 1-dic-2026 (JP: «que Clodi deje precargadas todas las funciones de cada
+// módulo»; pedido de la charla de Clodi) ═══ Misma regla: preparar() completa, confirmar() corre la función del botón.
+// Nada de aprobar, pagar ni borrar.
+// Busca a una persona activa por nombre en la base (para formularios sin <select> de colaboradores). La encargada solo
+// ve a su local; el admin, a todas.
+async function _clodiBuscarEmp(nombre) {
+  const palabras = _clodiNorm(nombre).split(/\s+/).filter(Boolean);
+  if (!palabras.length) return { error: 'no entendí el nombre' };
+  let q = sb.from('rrhh_empleados').select('id, nombre_completo, local').eq('estado', 'activo');
+  if (session.rol !== 'admin' && session.local_gerencia) q = q.eq('local', session.local_gerencia);
+  const { data, error } = await q;
+  if (error) return { error: 'no pude consultar el equipo' };
+  const cand = (data || []).filter((e) => { const t = _clodiNorm(e.nombre_completo); return palabras.every((p) => t.includes(p)); });
+  if (!cand.length) return { error: `no encuentro a "${nombre}" entre los colaboradores que podés cargar` };
+  if (cand.length > 1) return { error: `hay varias personas que coinciden con "${nombre}": ${cand.map((e) => e.nombre_completo).join(', ')}. Decime el nombre completo` };
+  return { ok: true, emp: cand[0], nombre: cand[0].nombre_completo };
+}
+window.ADORNO_ACCIONES = (window.ADORNO_ACCIONES || []).concat([
+{
+  nombre: 'asignar_turno',
+  descripcion: 'Prepara la asignación del turno de UN día a una persona del equipo (encargada o admin), como tocar la celda de la grilla de turnos: colaborador, fecha y qué turno (el nombre de un horario del local, por ejemplo "Mañana" o "Tarde", o "franco" para darle franco ese día). No sirve para varios días juntos. Se graba cuando la persona toca Enviar y a la colaboradora le llega el aviso al celular.',
+  parametros: { type: 'object', properties: {
+      colaborador: { type: 'string', description: 'Nombre (o parte) de la persona' },
+      fecha: { type: 'string', description: 'Día, AAAA-MM-DD' },
+      turno: { type: 'string', description: 'Nombre del horario del local (Mañana, Tarde, Partido…) o "franco"' } },
+    required: ['colaborador', 'fecha', 'turno'] },
+  disponible: () => _clodiEquipo() && puedo('rrhh.asistencias_corregir') !== 'o',
+  async _resolver(p) {
+    if (!_CLODI_ISO.test(p.fecha || '')) return { ok: false, error: 'no entendí bien la fecha' };
+    const q = await _clodiBuscarEmp(p.colaborador); if (!q.ok) return { ok: false, error: q.error };
+    const { data: tpls } = await sb.from('rrhh_templates_turno').select('id, nombre, codigo, hora_inicio, hora_fin, es_franco').eq('local', q.emp.local).eq('activo', true).order('orden');
+    const t = _clodiNorm(p.turno);
+    let cand = /franco/.test(t) ? (tpls || []).filter((x) => x.es_franco) : (tpls || []).filter((x) => !x.es_franco && (_clodiNorm(x.nombre).includes(t) || _clodiNorm(x.codigo) === t));
+    if (cand.length > 1) { const exacto = cand.filter((x) => _clodiNorm(x.nombre) === t); if (exacto.length === 1) cand = exacto; }
+    const lista = (tpls || []).map((x) => x.es_franco ? 'Franco' : `${x.nombre} (${(x.hora_inicio || '').slice(0, 5)}-${(x.hora_fin || '').slice(0, 5)})`).join(', ');
+    if (!cand.length) return { ok: false, error: `no encuentro el turno "${p.turno}" en ${(LOCALES[q.emp.local] || {}).nombre || q.emp.local}. ` + (lista ? `Los que hay: ${lista}` : 'Ese local no tiene horarios cargados.') };
+    if (cand.length > 1) return { ok: false, error: `hay varios turnos que coinciden con "${p.turno}": ${cand.map((x) => x.nombre).join(', ')}` };
+    return { ok: true, emp: q.emp, tpl: cand[0] };
+  },
+  async preparar(p) {
+    const r = await this._resolver(p); if (!r.ok) return r;
+    const { data: hoyT } = await sb.from('rrhh_turnos').select('hora_inicio, hora_fin, es_franco').eq('empleado_id', r.emp.id).eq('fecha', p.fecha).maybeSingle();
+    const antes = hoyT ? (hoyT.es_franco ? 'franco' : `${(hoyT.hora_inicio || '').slice(0, 5)} a ${(hoyT.hora_fin || '').slice(0, 5)}`) : 'nada cargado';
+    const nuevo = r.tpl.es_franco ? 'FRANCO' : `${r.tpl.nombre} (${r.tpl.hora_inicio.slice(0, 5)} a ${r.tpl.hora_fin.slice(0, 5)})`;
+    return { ok: true, resumen: `${r.emp.nombre_completo} el ${_clodiFechaTxt(p.fecha)}: ${nuevo} · ese día tenía ${antes}` };
+  },
+  async confirmar(p) {
+    const r = await this._resolver(p); if (!r.ok) return r;
+    await asignarTurno(r.emp.id, p.fecha, r.tpl.id);
+    const { data: t } = await sb.from('rrhh_turnos').select('template_id').eq('empleado_id', r.emp.id).eq('fecha', p.fecha).maybeSingle();
+    if (!t || t.template_id !== r.tpl.id) return { ok: false, error: 'no se guardó (mirá el aviso en la pantalla: quizá el mes está cerrado o falta autorización)' };
+    if (currentTab === 'asistencias' && typeof renderAsisTab === 'function') { try { await renderAsisTab(); } catch (_) {} }
+    return { ok: true, mensaje: `Listo, ${r.emp.nombre_completo} quedó con ${r.tpl.es_franco ? 'franco' : r.tpl.nombre} el ${_clodiFechaTxt(p.fecha)}. Le llega el aviso al celular.` };
+  },
+},
+{
+  nombre: 'reportar_turno',
+  descripcion: 'Prepara el reporte de la PROPIA persona de que un turno suyo (pasado o futuro) está mal cargado: día, cuál debería ser (opcional) y comentario. Le llega a su encargada para que lo corrija. Usarla cuando la colaboradora dice que su turno de un día está mal.',
+  parametros: { type: 'object', properties: {
+      fecha: { type: 'string', description: 'Día del turno mal cargado, AAAA-MM-DD' },
+      turno_correcto: { type: 'string', description: 'Opcional: el turno que debería tener (Mañana, Tarde, franco…)' },
+      comentario: { type: 'string', description: 'Qué está mal, con sus palabras' } },
+    required: ['fecha'] },
+  disponible: () => !!(session && session.empleado_id && session.empleadoData),
+  async preparar(p) {
+    if (!_CLODI_ISO.test(p.fecha || '')) return { ok: false, error: 'no entendí bien la fecha' };
+    if (!p.comentario && !p.turno_correcto) return { ok: false, error: '¿qué está mal en ese turno, o cuál debería ser?' };
+    if (!document.getElementById('reporte-turno-modal')) await abrirReporteTurno();
+    if (!(await _clodiEsperar('rep-fecha'))) return { ok: false, error: 'no pude abrir el reporte de turno' };
+    const g = (id) => document.getElementById(id);
+    g('rep-fecha').value = p.fecha;
+    let tTxt = '';
+    if (p.turno_correcto) {
+      const t = _clodiNorm(p.turno_correcto);
+      const op = [...g('rep-propuesto').options].filter((o) => o.value && (/franco/.test(t) ? /^franco$/i.test(o.value) : _clodiNorm(o.value).includes(t)));
+      if (op.length === 1) { g('rep-propuesto').value = op[0].value; tTxt = ` · debería ser ${op[0].value}`; }
+    }
+    const com = p.comentario || (!tTxt && p.turno_correcto ? 'Debería ser ' + p.turno_correcto : '');
+    if (com) g('rep-comentario').value = String(com).slice(0, 300);
+    _clodiResaltar(/enviarReporteTurno\(\)/);
+    return { ok: true, resumen: `reporte de tu turno del ${_clodiFechaTxt(p.fecha)}${tTxt}` + (com ? ` · "${com}"` : '') };
+  },
+  async confirmar(p) {
+    if (!document.getElementById('reporte-turno-modal')) { const r = await this.preparar(p); if (!r.ok) return r; }
+    await enviarReporteTurno();
+    const fb = document.getElementById('rep-feedback');
+    return fb && /Reporte enviado/.test(fb.textContent) ? { ok: true, mensaje: 'Listo, el reporte le llegó a tu encargada para que lo corrija.' } : { ok: false, error: 'no se mandó (mirá el aviso en la pantalla)' };
+  },
+},
+{
+  nombre: 'cargar_licencia',
+  descripcion: 'Solo admin: prepara una licencia en la ficha de una persona (pestaña Licencias / Permisos): colaborador, tipo (enfermedad, matrimonio, nacimiento de hijo, fallecimiento familiar, examen, ART, maternidad, excedencia u otra), desde, hasta, si es con goce de sueldo y observaciones. El certificado se adjunta a mano. Para un permiso de horas o de un día de alguien del equipo, usar cargar_permiso.',
+  parametros: { type: 'object', properties: {
+      colaborador: { type: 'string' },
+      tipo: { type: 'string', enum: ['enfermedad', 'matrimonio', 'nacimiento_hijo', 'fallecimiento', 'examen', 'ART', 'maternidad', 'excedencia', 'otra'] },
+      desde: { type: 'string', description: 'AAAA-MM-DD' }, hasta: { type: 'string', description: 'AAAA-MM-DD' },
+      con_goce: { type: 'boolean', description: 'Con goce de sueldo (si no lo dice, sí)' },
+      observaciones: { type: 'string' } },
+    required: ['colaborador', 'tipo', 'desde', 'hasta'] },
+  disponible: () => !!(session && session.rol === 'admin'),
+  async preparar(p) {
+    if (!_CLODI_ISO.test(p.desde || '') || !_CLODI_ISO.test(p.hasta || '')) return { ok: false, error: 'no entendí bien las fechas' };
+    if (p.hasta < p.desde) return { ok: false, error: 'la fecha de fin es anterior a la de inicio' };
+    const q = await _clodiBuscarEmp(p.colaborador); if (!q.ok) return { ok: false, error: q.error };
+    const abierta = document.getElementById('lic-tipo') && empModalState.empleadoId === q.emp.id;
+    if (!abierta) {
+      await openEmpleadoModal(q.emp.id);
+      empModalState.activeTab = 'licencias'; renderModalTabs(); await renderModalBody();
+      abrirNuevaLicencia();
+    }
+    if (!(await _clodiEsperar('lic-tipo'))) return { ok: false, error: 'no pude abrir la ficha para cargar la licencia' };
+    const g = (id) => document.getElementById(id);
+    if ([...g('lic-tipo').options].some((o) => o.value === p.tipo)) g('lic-tipo').value = p.tipo;
+    g('lic-paga').value = p.con_goce === false ? 'false' : 'true';
+    g('lic-desde').value = p.desde; g('lic-hasta').value = p.hasta;
+    if (p.observaciones) g('lic-obs').value = String(p.observaciones).slice(0, 200);
+    const b = g('emp-modal-save'); if (b) { b.classList.add('asist-resalta'); setTimeout(() => b.classList.remove('asist-resalta'), 4000); }
+    const dias = Math.round((new Date(p.hasta) - new Date(p.desde)) / 864e5) + 1;
+    return { ok: true, resumen: `licencia de ${q.nombre}: ${g('lic-tipo').selectedOptions[0].textContent.replace(/^\S+\s/, '').toLowerCase()} del ${_clodiFechaTxt(p.desde)} al ${_clodiFechaTxt(p.hasta)} (${dias} ${dias === 1 ? 'día' : 'días'}, ${p.con_goce === false ? 'sin' : 'con'} goce de sueldo)` + (p.observaciones ? ` · "${p.observaciones}"` : '') + ' · el certificado, si hay, lo adjuntás vos' };
+  },
+  async confirmar(p) {
+    if (!document.getElementById('lic-tipo')) { const r = await this.preparar(p); if (!r.ok) return r; }
+    const emp = empModalState.empleadoId;
+    const contar = async () => { const { count } = await sb.from('rrhh_licencias').select('id', { count: 'exact', head: true }).eq('empleado_id', emp); return count || 0; };
+    const antes = await contar();
+    await doGuardarLicencia();
+    return (await contar()) > antes ? { ok: true, mensaje: 'Listo, la licencia quedó cargada en la ficha.' } : { ok: false, error: 'no se guardó (mirá el aviso en la pantalla)' };
+  },
+},
+{
+  nombre: 'cargar_retiro_mercaderia',
+  descripcion: 'Solo admin: prepara un retiro de mercadería MANUAL (pestaña Retiros mercadería), solo para los que NO se cargaron en el Dragonfish (los normales llegan solos cada hora): colaborador, fecha, importe en pesos, descripción y en cuántas cuotas se descuenta del sueldo (1 a 12).',
+  parametros: { type: 'object', properties: {
+      colaborador: { type: 'string' }, fecha: { type: 'string', description: 'AAAA-MM-DD (si no lo dice, hoy)' },
+      importe: { type: 'number', description: 'Pesos' }, descripcion: { type: 'string', description: 'Qué se llevó, por ejemplo "SET MANTELES"' },
+      cuotas: { type: 'integer', description: '1 a 12 (si no lo dice, 1)' } },
+    required: ['colaborador', 'importe'] },
+  disponible: () => !!(session && session.rol === 'admin'),
+  async preparar(p) {
+    const imp = Number(p.importe); if (!(imp > 0)) return { ok: false, error: '¿de cuánto es el retiro?' };
+    const cuotas = Math.min(12, Math.max(1, parseInt(p.cuotas, 10) || 1));
+    if (!(currentTab === 'retiros' && document.getElementById('ret-emp'))) switchTab('retiros');
+    if (!(await _clodiEsperar('ret-emp'))) return { ok: false, error: 'no pude abrir "Retiros mercadería"' };
+    const g = (id) => document.getElementById(id);
+    const quien = _clodiElegirColaborador(g('ret-emp'), p.colaborador); if (!quien.ok) return { ok: false, error: quien.error };
+    g('ret-fecha').value = _CLODI_ISO.test(p.fecha || '') ? p.fecha : hoyISO();
+    g('ret-monto').value = String(imp); g('ret-cuotas').value = String(cuotas);
+    if (p.descripcion) g('ret-desc').value = String(p.descripcion).slice(0, 120);
+    _clodiResaltar(/retCargar\(\)/);
+    return { ok: true, resumen: `retiro de ${quien.nombre} por ${_clodiPesos(imp)} el ${_clodiFechaTxt(g('ret-fecha').value)}` + (p.descripcion ? ` · "${p.descripcion}"` : '') + ` · se descuenta en ${cuotas} ${cuotas === 1 ? 'cuota' : 'cuotas'}${cuotas > 1 ? ' de ' + _clodiPesos(imp / cuotas) : ''}` };
+  },
+  async confirmar(p) {
+    if (!document.getElementById('ret-emp')) { const r = await this.preparar(p); if (!r.ok) return r; }
+    const emp = parseInt(document.getElementById('ret-emp').value, 10);
+    const contar = async () => { const { count } = await sb.from('rrhh_retiros_mercaderia').select('id', { count: 'exact', head: true }).eq('empleado_id', emp); return count || 0; };
+    const antes = await contar();
+    await retCargar();
+    return (await contar()) > antes ? { ok: true, mensaje: 'Listo, el retiro quedó cargado y se descuenta en la liquidación.' } : { ok: false, error: 'no se guardó (mirá el aviso en la pantalla)' };
+  },
+},
+{
+  nombre: 'cargar_adelanto_efectivo',
+  descripcion: 'Solo admin: prepara un adelanto de efectivo (pestaña Adelantos de efectivo): colaborador (si no lo dice, la propia persona), fecha, importe, tipo (retiro de efectivo o compra pagada con la cuenta de la empresa), concepto, comprobante y de qué mes se descuenta. No es el adelanto de sueldo que pide una colaboradora (eso es pedir_adelanto_sueldo).',
+  parametros: { type: 'object', properties: {
+      colaborador: { type: 'string', description: 'Opcional; si no lo dice, la persona que usa el sistema' },
+      fecha: { type: 'string', description: 'AAAA-MM-DD (si no lo dice, hoy)' }, importe: { type: 'number' },
+      tipo: { type: 'string', enum: ['retiro', 'compra'] }, concepto: { type: 'string', description: 'Por ejemplo "Nafta YPF (factura A)"' },
+      comprobante: { type: 'string' }, mes: { type: 'string', description: 'Mes del que se descuenta, AAAA-MM (si no lo dice, el que está en pantalla)' } },
+    required: ['importe', 'concepto'] },
+  disponible: () => !!(session && session.rol === 'admin'),
+  async preparar(p) {
+    const imp = Math.round(Number(p.importe)); if (!(imp > 0)) return { ok: false, error: '¿de cuánto es el adelanto?' };
+    if (!p.concepto) return { ok: false, error: '¿cuál es el concepto?' };
+    if (!document.getElementById('ae-emp')) {
+      if (currentTab !== 'adelantos-ef') { switchTab('adelantos-ef'); const t0 = Date.now(); while (!adelEfState.periodo && Date.now() - t0 < 6000) await new Promise((r) => setTimeout(r, 120)); }
+      await adelEfAbrirNuevo();
+    }
+    if (!(await _clodiEsperar('ae-emp'))) return { ok: false, error: 'no pude abrir "Cargar adelanto de efectivo"' };
+    const g = (id) => document.getElementById(id);
+    let nombre = g('ae-emp').selectedOptions[0] ? g('ae-emp').selectedOptions[0].textContent.trim() : '';
+    if (p.colaborador) { const quien = _clodiElegirColaborador(g('ae-emp'), p.colaborador); if (!quien.ok) return { ok: false, error: quien.error }; nombre = quien.nombre; }
+    g('ae-fecha').value = _CLODI_ISO.test(p.fecha || '') ? p.fecha : hoyISO();
+    g('ae-importe').value = String(imp);
+    if (p.tipo === 'compra' || p.tipo === 'retiro') g('ae-tipo').value = p.tipo;
+    g('ae-concepto').value = String(p.concepto).slice(0, 120);
+    if (p.comprobante) g('ae-comp').value = String(p.comprobante).slice(0, 120);
+    if (/^\d{4}-\d{2}$/.test(p.mes || '')) g('ae-periodo').value = p.mes;
+    _clodiResaltar(/adelEfGuardar\(\)/);
+    const [py, pm] = (g('ae-periodo').value || '').split('-');
+    return { ok: true, resumen: `${g('ae-tipo').value === 'compra' ? 'compra con la cuenta de la empresa' : 'retiro de efectivo'} de ${nombre} por ${_clodiPesos(imp)} el ${_clodiFechaTxt(g('ae-fecha').value)} · "${g('ae-concepto').value}" · se descuenta del efectivo de ${pm}/${py}` };
+  },
+  async confirmar(p) {
+    if (!document.getElementById('ae-emp')) { const r = await this.preparar(p); if (!r.ok) return r; }
+    await adelEfGuardar();
+    return _clodiCerrado('ae-emp') ? { ok: true, mensaje: 'Listo, el adelanto quedó cargado y ya resta del efectivo de ese mes.' } : { ok: false, error: 'no se guardó (mirá el aviso en la pantalla)' };
+  },
+},
+{
+  nombre: 'aumento_puntual',
+  descripcion: 'Solo admin: prepara un "Aumento puntual" (pestaña Aumentos) del sueldo fijo de UNA persona: colaborador, fijo nuevo en pesos, mes desde el que rige y motivo. No sirve para aumentos generales por planilla ni para viáticos y premios (esos se hacen a mano en la pestaña). Al tocar Enviar el sistema muestra el fijo actual, el nuevo y la diferencia para confirmar.',
+  parametros: { type: 'object', properties: {
+      colaborador: { type: 'string' }, fijo_nuevo: { type: 'integer', description: 'Sueldo fijo nuevo en pesos, sin puntos' },
+      vigencia: { type: 'string', description: 'Mes de la liquidación desde la que rige, AAAA-MM (si no lo dice, el que propone la pantalla)' },
+      motivo: { type: 'string', description: 'Por ejemplo "promoción a encargada"' } },
+    required: ['colaborador', 'fijo_nuevo'] },
+  disponible: () => !!(session && session.rol === 'admin'),
+  async preparar(p) {
+    const nuevo = parseInt(p.fijo_nuevo, 10); if (!(nuevo >= 1000)) return { ok: false, error: '¿cuál es el sueldo fijo nuevo?' };
+    if (!(currentTab === 'aumentos' && document.getElementById('aum-puntual-emp'))) switchTab('aumentos');
+    const sel = await _clodiEsperar('aum-puntual-emp'); if (!sel) return { ok: false, error: 'no pude abrir "Aumentos"' };
+    const t0 = Date.now(); while (sel.options.length < 2 && Date.now() - t0 < 8000) await new Promise((r) => setTimeout(r, 150));
+    const quien = _clodiElegirColaborador(sel, p.colaborador); if (!quien.ok) return { ok: false, error: quien.error };
+    aumPuntualOnSelect();
+    const c = (_aumPuntualConfigs || []).find((x) => x.empleado_id === Number(sel.value));
+    const nombre = c ? `${c.rrhh_empleados.apellido}, ${c.rrhh_empleados.nombre}` : quien.nombre;
+    const g = (id) => document.getElementById(id);
+    g('aum-puntual-nuevo').value = '$' + nuevo.toLocaleString('es-AR');
+    if (/^\d{4}-\d{2}$/.test(p.vigencia || '')) g('aum-puntual-vigencia').value = p.vigencia;
+    if (p.motivo) g('aum-puntual-motivo').value = String(p.motivo).slice(0, 120);
+    _clodiResaltar(/aumPuntualAplicar\(\)/);
+    const act = c ? Number(c.fijo || 0) : 0;
+    const dif = act ? ` · hoy cobra ${_clodiPesos(act)} de fijo (${nuevo >= act ? '+' : ''}${(((nuevo - act) / act) * 100).toFixed(1).replace('.', ',')}%)` : '';
+    const [vy, vm] = (g('aum-puntual-vigencia').value || '').split('-');
+    return { ok: true, resumen: `aumento puntual de ${nombre}: fijo nuevo ${_clodiPesos(nuevo)}${dif} · rige desde la liquidación de ${vm}/${vy}` + (p.motivo ? ` · "${p.motivo}"` : '') };
+  },
+  async confirmar(p) {
+    if (!(document.getElementById('aum-puntual-emp') && document.getElementById('aum-puntual-emp').value)) { const r = await this.preparar(p); if (!r.ok) return r; }
+    await aumPuntualAplicar();
+    const sel = document.getElementById('aum-puntual-emp');
+    return sel && !sel.value ? { ok: true, mensaje: 'Listo, el aumento quedó aplicado y entra en la liquidación de ese mes.' } : { ok: false, error: 'no se aplicó (lo cancelaste o mirá el aviso en la pantalla)' };
+  },
+}]);
+
 let _editandoVacacionId = null;
 
 // Traduce errores técnicos de PostgREST a mensajes amigables para vacaciones.
@@ -25236,7 +25469,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=82"></script>
+<script src="manuales.js?v=83"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
