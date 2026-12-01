@@ -676,6 +676,14 @@ input[type="date"], input[type="time"], input[type="month"], input[type="datetim
   .modal-body table, .card table, .main table { display: block; overflow-x: auto; max-width: 100%; white-space: nowrap; overflow-wrap: normal; -webkit-overflow-scrolling: touch; }
   .modal-body table td, .modal-body table th, .card table td, .card table th { overflow-wrap: normal; word-break: normal; }
   #liq-scroll-main table, #liq-tabla-main { display: table; overflow: visible; white-space: normal; }   /* la grilla ya tiene su contenedor con scroll */
+  /* (1-dic-2026, JP) Como cada tabla es su propia caja de scroll, el «top» de los títulos fijos (alto de la barra de arriba)
+     los bajaba adentro de la tabla y tapaban la primera fila (Mis recibos: no se veía octubre). En el celu van en 0. */
+  :where(.modal-body, .card, .main) table.tt:not(#liq-tabla-main):not(#liq-scroll-main table) > thead > tr > th { top: 0 !important; }
+  /* Mis recibos: que entren las 3 columnas en el ancho del celu (el botón de Estado quedaba cortado) */
+  table.mr-tabla { white-space: normal; }
+  table.mr-tabla > * > tr > th, table.mr-tabla > * > tr > td { padding: 9px 8px !important; }
+  table.mr-tabla > tbody > tr > td:nth-child(2) { white-space: nowrap; }
+  table.mr-tabla button { padding: 6px 9px !important; white-space: normal; }
   .modal-body > div { max-width: 100%; }
   .modal-body .texto-largo, .modal-body p, .modal-body .meta { overflow-wrap: anywhere; }
   .page-header h2, .liq-titulo { overflow-wrap: anywhere; }

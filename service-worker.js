@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v562-clodi-tanda3';
+const CACHE_VERSION = 'rrhh-v563-recibos-celu';
 const ASSETS = [
   './',
   './index.html',
