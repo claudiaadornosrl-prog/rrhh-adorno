@@ -11678,7 +11678,7 @@ async function renderResumenContent() {
           const r = porEmp[e.id] || {};
           return `
             <tr class="emp-row" data-emp="${e.id}" style="border-top:1px solid var(--border);cursor:pointer;" onclick="toggleDetalleResumen(${e.id})">
-              <td style="padding:8px 12px;font-size:13px;"><span class="caret" id="caret-${e.id}" style="display:inline-block;width:14px;color:var(--muted);font-size:10px;">▶</span> ${escapeHtml(e.nombre_completo)}</td>
+              <td style="padding:8px 12px;font-size:13px;"><span class="caret" id="caret-${e.id}" style="display:inline-block;width:14px;color:var(--muted);font-size:10px;" title="Tocá para ver el detalle día por día">▶</span> ${escapeHtml(e.nombre_completo)}</td>
               <td style="padding:8px 12px;"><span class="emp-tag local-${e.local}">${LOCALES[e.local]?.nombre||''}</span></td>
               <td style="padding:8px 12px;text-align:center;font-size:13px;">${r.puntual||0}</td>
               <td style="padding:8px 12px;text-align:center;font-size:13px;color:${(r.tarde||0)>0?'var(--warning)':'var(--muted)'};">${r.tarde||0}</td>
@@ -11725,13 +11725,6 @@ async function renderResumenContent() {
                 else { bg = '#d1faf1'; color = '#0d9488'; label = `✓ ${err}/${max}`; }
                 return `<span style="background:${bg};color:${color};padding:3px 9px;border-radius:99px;font-weight:600;white-space:nowrap;">${label}</span>`;
               })()}</td>
-            </tr>
-            <tr id="detalle-${e.id}" style="display:none;background:#fafafa;">
-              <td colspan="14" style="padding:0;">
-                <div id="detalle-cont-${e.id}" style="padding:16px 20px;">
-                  <div class="spinner"></div>
-                </div>
-              </td>
             </tr>
           `;
         }).join('')}
@@ -12448,18 +12441,28 @@ async function waResumenAsistencia(empId) {
   toast('PDF descargado — adjuntalo en el chat que se abrió', 'success');
 }
 
+// (2-dic-2026, JP) El detalle día por día se abre en una ventana adelante en vez de desplegarse abajo de la fila.
+// Se cierra SOLO con la ✕ (tocar afuera no la cierra). Va con z-index 9000 para que las ventanas que se abren desde
+// adentro (Salvar, Otro turno, Compensar… usan global-modal con 9999) queden arriba de ella.
 async function toggleDetalleResumen(empId) {
-  const row = document.getElementById(`detalle-${empId}`);
-  const caret = document.getElementById(`caret-${empId}`);
-  if (!row) return;
-  if (row.style.display === 'none' || row.style.display === '') {
-    row.style.display = 'table-row';
-    if (caret) caret.textContent = '▼';
-    await renderDetalleEmpDia(empId);
-  } else {
-    row.style.display = 'none';
-    if (caret) caret.textContent = '▶';
-  }
+  cerrarDetalleResumen();
+  const emp = (window._resumenAsis?.lista || []).find(e => e.id == empId);
+  const [yy, mm] = (asisState.mes || '').split('-').map(Number);
+  const mesTxt = yy ? new Date(yy, mm - 1, 1).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }) : '';
+  const capa = document.createElement('div');
+  capa.id = 'resumen-det-modal';
+  capa.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9000;';
+  capa.innerHTML = `<div style="background:white;width:96vw;max-width:1500px;max-height:92vh;overflow:auto;padding:20px 24px;border-radius:14px;position:relative;">
+    <button type="button" onclick="cerrarDetalleResumen()" title="Cerrar" aria-label="Cerrar" style="position:absolute;top:10px;right:12px;background:none;border:none;font-size:22px;cursor:pointer;color:var(--muted);">✕</button>
+    <h3 style="margin:0;">${escapeHtml(emp?.nombre_completo || 'Colaboradora')}</h3>
+    <div style="font-size:13px;color:var(--muted);">Detalle día por día · ${escapeHtml(mesTxt)}</div>
+    <div id="detalle-cont-${empId}"><div class="spinner"></div></div>
+  </div>`;
+  document.body.appendChild(capa);
+  await renderDetalleEmpDia(empId);
+}
+function cerrarDetalleResumen() {
+  document.getElementById('resumen-det-modal')?.remove();
 }
 
 async function salvarError(detalleId, empId) {
@@ -25553,7 +25556,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=86"></script>
+<script src="manuales.js?v=87"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
