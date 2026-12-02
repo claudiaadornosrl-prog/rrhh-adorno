@@ -13017,10 +13017,8 @@ async function renderDetalleEmpDia(empId) {
           <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:center;">Entrada</th>
           <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:center;">Salida</th>
           <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:center;">Estado</th>
-          <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:right;">Tarde</th>
-          <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:right;" title="Minutos que se fue antes del fin del turno">Salió antes</th>
-          <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:right;">Extra</th>
-          <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:right;">Δ Banco</th>
+          <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:right;" title="Lo que debe ese día: llegadas tarde y salidas antes (se juntan para el cierre del mes) + permisos (ya descontados del banco). Tocá el número para ver qué fue.">Debe</th>
+          <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:right;" title="Lo que tiene a favor ese día: extras cargadas. En gris entre paréntesis: lo que la fichada muestra de más y no está cargado como extra. Tocá el número para ver qué fue.">Haber</th>
           <th style="padding:6px 10px;font-size:10px;color:var(--muted);min-width:220px;">Observación</th>
         </tr>
       </thead>
@@ -13036,6 +13034,43 @@ async function renderDetalleEmpDia(empId) {
           const banco = d.minutos_banco || 0;
           const sinEntrada = !d.entrada && ['tarde','puntual','falta_fichada'].includes(d.estado);
           const sinSalida = !d.salida && ['tarde','puntual','falta_fichada'].includes(d.estado);
+          // (2-dic-2026, JP) DEBE / HABER del día, con el detalle para el mouse o el toque
+          const _dur = (m) => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`;
+          const _hm = (t) => { const [h, mi] = String(t || '').split(':').map(Number); return (h || 0) * 60 + (mi || 0); };
+          const debe = [], haber = [];
+          if ((d.minutos_tarde || 0) > 0) debe.push([d.minutos_tarde, `Entró ${_dur(d.minutos_tarde)} tarde (se junta para el cierre del mes)`]);
+          if ((d.minutos_salida_temp || 0) > (tolDet.minutos_temprano || 5)) debe.push([d.minutos_salida_temp, `Se retiró ${_dur(d.minutos_salida_temp)} antes (se junta para el cierre del mes)`]);
+          (permDia[d.fecha] || []).filter(p => p.descontar_banco && p.minutos_descontar).forEach(p => {
+            const m = Number(p.minutos_descontar) || 0;
+            const que = p.tipo === 'llegar_tarde' ? `Permiso: entró ${_dur(m)} más tarde` : p.tipo === 'retirarse_antes' ? `Permiso: se retiró ${_dur(m)} antes`
+              : p.tipo === 'salir_volver' ? 'Permiso para salir y volver' : p.tipo === 'dia_completo' ? 'Permiso por el día completo' : 'Permiso';
+            debe.push([m, `${que} · ${_dur(m)} descontado del banco${p.motivo ? ' · ' + p.motivo : ''}`]);
+          });
+          (extraDia[d.fecha] || []).forEach(x => {
+            const m = Number(x.minutos) || 0;
+            const t0 = /^\[([a-z_]+)\]/.exec(x.motivo || '');
+            let tipo = t0 ? t0[1] : inferirTipoExtra(x.motivo);
+            if (/Confirmada desde sugerencias/.test(x.motivo || '')) tipo = /ANTES del horario/.test(x.motivo) ? 'antes_turno' : /FRANCO/.test(x.motivo) ? 'franco' : 'despues_turno';   // igual que la etiqueta
+            const punta = tipo === 'antes_turno' ? `entró ${_dur(m)} antes` : tipo === 'despues_turno' ? `se quedó ${_dur(m)} después` : tipo === 'franco' ? `vino ${_dur(m)} en su franco` : _dur(m);
+            haber.push([m, `Extra cargada: ${punta} · ${x.compensacion === 'pago' ? 'para pagar' : 'al banco'}`]);
+          });
+          let haberSinCargar = null;
+          if (!haber.length && d.entrada && d.turno?.hora_inicio && !d.turno?.es_franco) {
+            const antes = _hm(d.turno.hora_inicio) - _hm(d.entrada), despues = d.minutos_extra || 0, txt = [];
+            let tot = 0;
+            if (antes >= 15) { tot += antes; txt.push(`Entró ${_dur(antes)} antes del turno`); }
+            if (despues >= 15) { tot += despues; txt.push(`Se quedó ${_dur(despues)} después del turno`); }
+            if (tot) haberSinCargar = [tot, `${txt.join(' · ')} — NO está cargada como extra`];
+          }
+          const _celdaDH = (items, color, signo) => {
+            if (!items.length) return '—';
+            const tot = items.reduce((s, i) => s + i[0], 0);
+            const det = escapeHtml(items.map(i => i[1]).join(' · '));
+            return `<span title="${det}" onclick="event.stopPropagation();toast(this.title,'info')" style="cursor:help;color:${color};font-weight:700;border-bottom:1px dotted currentColor;">${signo}${fmtMin(tot)}</span>`;
+          };
+          const celdaDebe = _celdaDH(debe, 'var(--danger)', '−');
+          const celdaHaber = haber.length ? _celdaDH(haber, 'var(--success)', '+')
+            : haberSinCargar ? `<span title="${escapeHtml(haberSinCargar[1])}" onclick="event.stopPropagation();toast(this.title,'info')" style="cursor:help;color:var(--muted);font-style:italic;border-bottom:1px dotted currentColor;">(${fmtMin(haberSinCargar[0])})</span>` : '—';
           return `
             <tr style="border-top:1px solid var(--border);${anomalia ? 'background:#fffbeb;' : ''}">
               <td style="padding:5px 10px;font-family:monospace;font-size:11px;color:var(--muted);">${d.fecha.split('-').reverse().join('/')}</td>
@@ -13044,10 +13079,8 @@ async function renderDetalleEmpDia(empId) {
               <td style="padding:5px 10px;text-align:center;font-family:monospace;font-weight:${d.entrada?'600':'400'};color:${sinEntrada?'var(--danger)':'var(--text)'};">${sinEntrada?'⚠ falta':fmtHora(d.entrada)}</td>
               <td style="padding:5px 10px;text-align:center;font-family:monospace;font-weight:${d.salida?'600':'400'};color:${sinSalida?'var(--danger)':'var(--text)'};">${sinSalida?'⚠ falta':fmtHora(d.salida)}</td>
               <td style="padding:5px 10px;text-align:center;"><span style="background:${est.bg};color:${est.color};padding:2px 8px;border-radius:99px;font-size:10px;font-weight:600;white-space:nowrap;">${est.label}</span></td>
-              <td style="padding:5px 10px;text-align:right;color:${(d.minutos_tarde||0)>0?'var(--warning)':'var(--muted)'};">${fmtMin(d.minutos_tarde||0)}</td>
-              <td style="padding:5px 10px;text-align:right;color:${(d.minutos_salida_temp||0)>(tolDet.minutos_temprano||5)?'var(--warning)':'var(--muted)'};">${fmtMin(d.minutos_salida_temp||0)}</td>
-              <td style="padding:5px 10px;text-align:right;color:${(d.minutos_extra||0)>0?'var(--success)':'var(--muted)'};">${fmtMin(d.minutos_extra||0)}</td>
-              <td style="padding:5px 10px;text-align:right;font-weight:600;color:${banco>=0?'var(--success)':'var(--danger)'};">${fmtMin(banco)}</td>
+              <td style="padding:5px 10px;text-align:right;white-space:nowrap;color:var(--muted);">${celdaDebe}</td>
+              <td style="padding:5px 10px;text-align:right;white-space:nowrap;color:var(--muted);">${celdaHaber}</td>
               <td style="padding:5px 10px;font-size:11px;min-width:220px;max-width:340px;">
                 ${(permDia[d.fecha] || []).map(permisoHtml).join('')}${(extraDia[d.fecha] || []).map(extraHtml).join('')}${(() => {
                   if (d.error_salvado && anomalia) {
@@ -13104,6 +13137,7 @@ async function renderDetalleEmpDia(empId) {
     <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:12px;flex-wrap:wrap;">
       <div style="color:var(--muted);">
         💡 <strong>🎖 ERROR</strong>: días que cuentan contra el premio. Encargada/admin puede <strong>Salvar</strong> un error (queda registrado el motivo).
+        <br>➖ <strong>Debe</strong>: llegadas tarde y salidas antes (se juntan para el cierre) + permisos (ya descontados del banco). ➕ <strong>Haber</strong>: extras cargadas; en gris entre paréntesis, lo que la fichada muestra de más y no está cargado. Tocá el número para ver qué fue.
         ${(() => {
           const umb = tolDet.umbral_mensual_tardanzas || 60;
           if (!acumEmp || !acumEmp.total) return `<br>⏱ Tardanzas + salidas tempranas del mes: 0 min. Al cierre no se descuenta nada.`;
@@ -25625,9 +25659,9 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=90"></script>
+<script src="manuales.js?v=91"></script>
 <script src="exportaciones.js?v=9"></script>
-<script src="salary-workflow.js?v=5"></script>
+<script src="salary-workflow.js?v=6"></script>
 <script src="liquidaciones.js?v=24"></script>
 <script>
 // ⇪ Aviso de Bloq Mayús en campos de contraseña (agregado 14-ago-2026)

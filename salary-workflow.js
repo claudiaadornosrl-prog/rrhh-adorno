@@ -83,7 +83,9 @@ const salaryWorkflow = (() => {
     // de septiembre (la circular 07/2026 "incluía" octubre) y nadie la buscó hasta el definitivo.
     // Lo manual (del estudio) nunca se pisa: eso lo garantiza la RPC.
     let recheck = false;
-    if (hay && !esDef && auto) {
+    // (2-dic-2026) el re-chequeo solo lo hace el admin: la RPC que carga escalas es solo admin y a la gerente le cortaba
+    // el cierre de Asistencias («Solo el admin puede cargar escalas») aunque la escala del mes ya estaba cargada.
+    if (hay && !esDef && auto && typeof session !== 'undefined' && session?.rol === 'admin') {
       const k = 'rrhh_escala_recheck_' + periodo, hoy = new Date().toISOString().slice(0, 10);
       try { recheck = localStorage.getItem(k) !== hoy; if (recheck) localStorage.setItem(k, hoy); }
       catch (_) { recheck = true; }
@@ -148,7 +150,11 @@ const salaryWorkflow = (() => {
     }
     const { data: res, error: e2 } = await sb.rpc('rrhh_escala_importar',
       { p_periodo: periodo, p_datos: r, p_modo: tipo === 'definitivo' ? 'definitivo' : 'proforma' });
-    if (e2) throw new Error(`No se pudo cargar la escala de ${MES}: ${e2.message}`);
+    if (e2) {
+      // (2-dic-2026) si el mes ya tiene escala, un fallo al actualizarla no frena nada: se sigue con la cargada
+      if (hay) { try { toast(`⚠ No pude actualizar la escala de ${MES} (${e2.message}). Sigo con la cargada.`, 'info'); } catch (_) {} return; }
+      throw new Error(/Solo el admin/.test(e2.message || '') ? `Falta la escala CCT de ${MES} y solo el admin puede cargarla: avisale a JP.` : `No se pudo cargar la escala de ${MES}: ${e2.message}`);
+    }
     const lineas = [];
     if (res.insertadas) lineas.push(`✓ Cargué la escala de ${MES} desde FAECYS (acuerdo ${res.acuerdo || '—'}).`);
     (res.cambios || []).forEach(c => lineas.push(`• ${c.codigo}: ${_$ar(c.antes)} → ${_$ar(c.ahora)} (cambió la circular)`));
