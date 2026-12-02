@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v564-neto-mes';
+const CACHE_VERSION = 'rrhh-v565-permiso-detalle';
 const ASSETS = [
   './',
   './index.html',

@@ -12814,6 +12814,26 @@ async function renderDetalleEmpDia(empId) {
     cont.innerHTML = '<div class="emp-empty" style="padding:20px;">Sin días procesados.</div>';
     return;
   }
+  // (2-dic-2026, JP) Permisos aprobados del mes: se muestran en Observación con la punta (entrada/salida).
+  const permDia = {};
+  try {
+    const { data: _perms } = await sb.from('rrhh_permisos_puntuales')
+      .select('fecha, tipo, hora_desde, hora_hasta, motivo, descontar_banco, minutos_descontar, descontar_vacaciones, dias_descontar')
+      .eq('empleado_id', empId).eq('estado', 'aprobado').gte('fecha', fechaDesde).lte('fecha', fechaHasta);
+    (_perms || []).forEach(p => { (permDia[p.fecha] = permDia[p.fecha] || []).push(p); });
+  } catch (e) { console.warn('[detalle] permisos', e); }
+  const _hhmm = (t) => t ? String(t).slice(0, 5) : '';
+  const permisoHtml = (p) => {
+    let txt;
+    if (p.tipo === 'llegar_tarde')         txt = `🕐 Permiso a la ENTRADA${(p.hora_hasta || p.hora_desde) ? ' · entra ' + _hhmm(p.hora_hasta || p.hora_desde) : ''}`;
+    else if (p.tipo === 'retirarse_antes') txt = `🚪 Permiso a la SALIDA${p.hora_desde ? ' · sale ' + _hhmm(p.hora_desde) : ''}`;
+    else if (p.tipo === 'salir_volver')    txt = `↩️ Permiso para salir y volver${p.hora_desde ? ' · ' + _hhmm(p.hora_desde) + (p.hora_hasta ? '–' + _hhmm(p.hora_hasta) : '') : ''}`;
+    else if (p.tipo === 'dia_completo')    txt = '📅 Permiso por el día completo';
+    else txt = '🙋 Permiso';
+    const desc = p.descontar_banco && p.minutos_descontar ? ` · −${Math.floor(p.minutos_descontar / 60)}:${String(p.minutos_descontar % 60).padStart(2, '0')} del banco`
+               : p.descontar_vacaciones ? ` · ${p.dias_descontar || 1} día(s) de vacaciones` : ' · sin descuento';
+    return `<span title="${escapeHtml(p.motivo || '')}" style="display:inline-block;background:#ede9fe;color:#5b21b6;padding:1px 8px;border-radius:99px;font-size:10px;font-weight:600;margin:0 4px 3px 0;white-space:nowrap;">${txt}${desc}</span>${p.motivo ? `<span style="font-size:10px;color:var(--muted);">${escapeHtml(p.motivo.slice(0, 40))}</span>` : ''}<br>`;
+  };
 
   const DIAS = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
   const fmtMin = (mm) => {
@@ -12974,7 +12994,7 @@ async function renderDetalleEmpDia(empId) {
               <td style="padding:5px 10px;text-align:right;color:${(d.minutos_extra||0)>0?'var(--success)':'var(--muted)'};">${fmtMin(d.minutos_extra||0)}</td>
               <td style="padding:5px 10px;text-align:right;font-weight:600;color:${banco>=0?'var(--success)':'var(--danger)'};">${fmtMin(banco)}</td>
               <td style="padding:5px 10px;font-size:11px;">
-                ${(() => {
+                ${(permDia[d.fecha] || []).map(permisoHtml).join('')}${(() => {
                   if (d.error_salvado && anomalia) {
                     return `<span style="text-decoration:line-through;color:#0d9488;">${anomalia}</span><br><span style="color:#0d9488;font-size:10px;">✓ Salvado: ${escapeHtml(d.salvado_motivo||'')} <em style="color:var(--muted);">— ${escapeHtml(d.salvado_por||'')}</em></span>`;
                   }
@@ -12983,7 +13003,9 @@ async function renderDetalleEmpDia(empId) {
                   if (esDiaEspecial) return anomalia ? `<span style="color:#92400e;">${anomalia}</span>` : '';
 
                   // Detectar sugerencia y otras señales para decidir si mostrar acciones
-                  const sug = puedeSalvar ? detectarTurnoSugerido(d) : null;
+                  // (2-dic-2026, JP) con permiso a la entrada/salida las fichadas no coinciden por el permiso: no sugerir otro turno
+                  const _permPunta = (permDia[d.fecha] || []).some(p => ['llegar_tarde', 'retirarse_antes', 'salir_volver'].includes(p.tipo));
+                  const sug = (puedeSalvar && !_permPunta) ? detectarTurnoSugerido(d) : null;
                   const tieneFichadas = !!(d.entrada || d.salida);
                   const bancoRaro = Math.abs(d.minutos_banco||0) >= 60; // -1h o más
                   // Mostrar opciones cuando: hay anomalía, hay sugerencia, banco raro
@@ -25509,7 +25531,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=84"></script>
+<script src="manuales.js?v=85"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
