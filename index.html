@@ -11583,6 +11583,27 @@ async function renderResumenContent() {
     umbral:  (id) => tolPorLocal[localDeEmp[id]]?.umbral_mensual_tardanzas || 60,
     manualesPorDia,
   });
+  // (2-dic-2026, JP) Banco del mes leído del banco mismo: lo que se cargó al cargar extras/permisos/ajustes
+  // («Ya en banco») y, si el mes ya se cerró, el descuento real del cierre. Con eso sale «Neto del mes».
+  const bancoMes = {};
+  const saldoBanco = {};
+  if (lista.length){
+    const _ids = lista.map(e => e.id);
+    const [{ data: _bm }, { data: _bs }] = await Promise.all([
+      sb.from('rrhh_banco_minutos').select('empleado_id, fecha, minutos, tipo, referencia_tipo, observaciones')
+        .in('empleado_id', _ids).gte('fecha', fechaDesde).lte('fecha', fechaHasta).order('fecha'),
+      sb.from('rrhh_banco_saldo').select('empleado_id, saldo_minutos').in('empleado_id', _ids),
+    ]);
+    (_bm || []).forEach(mv => {
+      const b = bancoMes[mv.empleado_id] || (bancoMes[mv.empleado_id] = { cargado: 0, cierre: null, movs: [] });
+      const min = Number(mv.minutos) || 0;
+      if (mv.referencia_tipo === 'umbral_mensual'){ b.cierre = (b.cierre || 0) + min; return; }
+      if (mv.tipo === 'saldo_inicial') return;
+      b.cargado += min; b.movs.push(mv);
+    });
+    (_bs || []).forEach(s => { saldoBanco[s.empleado_id] = Number(s.saldo_minutos) || 0; });
+  }
+  const _BANCO_TIPO = { hora_extra: 'extra', permiso_compensado: 'permiso', ajuste: 'ajuste', vacaciones_compensa: 'compensación con vacaciones' };
   // Snapshot para el botón WhatsApp del resumen (waResumenAsistencia)
   window._resumenAsis = { porEmp, lista, mes: asisState.mes, maxErrPorLocal, maxErrPorEmp, detalle, acumulado, tolPorLocal };
   setTimeout(generarSugerenciasFichadas, 300);
@@ -11646,8 +11667,9 @@ async function renderResumenContent() {
           <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:right;">Min tarde</th>
           <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:right;" title="Salidas antes del fin del turno que pasan la tolerancia diaria">Salió antes</th>
           <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:right;">Min extra</th>
-          <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:right;">Δ banco</th>
+          <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:right;" title="Lo que ya entró o salió del banco este mes al cargar extras (+), permisos (−) y ajustes">Ya en banco</th>
           <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:right;" title="Tardanzas + salidas tempranas del mes. Si pasan de 60 min, al cerrar se descuenta TODO del banco">Al cierre</th>
+          <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:right;" title="Ya en banco + lo que descuenta el cierre = cómo termina el mes en el banco. Abajo, el saldo que le queda">Neto del mes</th>
           <th style="padding:10px 12px;font-size:11px;color:var(--muted);text-align:center;">🎖 Premio</th>
         </tr>
       </thead>
@@ -11666,15 +11688,33 @@ async function renderResumenContent() {
               <td style="padding:8px 12px;text-align:right;font-size:13px;color:${(r.min_tarde||0)>0?'var(--warning)':'var(--muted)'};">${fmtMin(r.min_tarde||0)}</td>
               <td style="padding:8px 12px;text-align:right;font-size:13px;color:${(acumulado[e.id]?.salidas||0)>0?'var(--warning)':'var(--muted)'};">${fmtMin(acumulado[e.id]?.salidas||0)}</td>
               <td style="padding:8px 12px;text-align:right;font-size:13px;">${fmtMin(r.min_extra||0)}</td>
-              <td style="padding:8px 12px;text-align:right;font-size:13px;font-weight:600;color:${(r.min_banco||0)>=0?'var(--success)':'var(--danger)'};">${fmtMin(r.min_banco||0)}</td>
+              ${(() => {
+                const b = bancoMes[e.id] || { cargado: 0, cierre: null, movs: [] };
+                const tip = b.movs.length ? escapeHtml(b.movs.map(mv => `${mv.fecha.slice(8,10)}/${mv.fecha.slice(5,7)} ${(Number(mv.minutos)>0?'+':'')}${fmtMin(Number(mv.minutos))} ${_BANCO_TIPO[mv.tipo] || mv.tipo}${mv.observaciones ? ' · ' + mv.observaciones.replace(/^\[[^\]]*\]\s*/, '').slice(0, 50) : ''}`).join('\n')) : 'Sin extras ni permisos cargados este mes';
+                const col = b.cargado > 0 ? 'var(--success)' : b.cargado < 0 ? 'var(--danger)' : 'var(--muted)';
+                return `<td style="padding:8px 12px;text-align:right;font-size:13px;font-weight:600;color:${col};" title="${tip}">${b.cargado > 0 ? '+' : ''}${fmtMin(b.cargado)}</td>`;
+              })()}
               <td style="padding:8px 12px;text-align:right;font-size:13px;">${(() => {
                 const p = acumulado[e.id];
+                const _c = bancoMes[e.id]?.cierre;
+                if (_c != null) return `<span title="Ya descontado al cerrar el mes" style="color:var(--danger);font-weight:700;white-space:nowrap;">−${fmtMin(Math.abs(_c))} 🔒</span>`;
                 if (!p || !p.total) return '<span style="color:var(--muted);">—</span>';
                 const umb = tolPorLocal[e.local]?.umbral_mensual_tardanzas || 60;
                 const tip = escapeHtml(`${textoAcumuladoMes(p)}. Días: ${textoDiasAcumulado(p, 31)}`);
                 return p.supera
                   ? `<span title="${tip}" style="color:var(--danger);font-weight:700;white-space:nowrap;">−${fmtMin(p.total)}</span>`
                   : `<span title="${tip}" style="color:var(--muted);white-space:nowrap;">${fmtMin(p.total)} de ${fmtMin(umb)}</span>`;
+              })()}</td>
+              <td style="padding:8px 12px;text-align:right;font-size:13px;white-space:nowrap;">${(() => {
+                const b = bancoMes[e.id] || { cargado: 0, cierre: null };
+                const cerrado = b.cierre != null;
+                const desc = cerrado ? b.cierre : (acumulado[e.id]?.supera ? -acumulado[e.id].total : 0);
+                const neto = b.cargado + desc;
+                const saldo = saldoBanco[e.id];
+                const queda = saldo == null ? null : (cerrado ? saldo : saldo + desc);
+                const col = neto > 0 ? 'var(--success)' : neto < 0 ? 'var(--danger)' : 'var(--muted)';
+                const tip = escapeHtml(`Ya en banco ${b.cargado > 0 ? '+' : ''}${fmtMin(b.cargado)} · al cierre ${desc ? '−' + fmtMin(Math.abs(desc)) : '0:00'} → neto del mes ${neto > 0 ? '+' : ''}${fmtMin(neto)}` + (queda == null ? '' : `\nSaldo del banco ${cerrado ? 'hoy (ya con el cierre)' : 'hoy ' + fmtMin(saldo) + ' → después del cierre'}: ${fmtMin(queda)}`));
+                return `<span title="${tip}"><strong style="color:${col};">${neto > 0 ? '+' : ''}${fmtMin(neto)}</strong>${queda == null ? '' : `<br><span style="font-size:11px;color:var(--muted);">queda ${fmtMin(queda)}</span>`}</span>`;
               })()}</td>
               <td style="padding:8px 12px;text-align:center;font-size:12px;">${(() => {
                 const max = getMaxErr(e);
@@ -11687,7 +11727,7 @@ async function renderResumenContent() {
               })()}</td>
             </tr>
             <tr id="detalle-${e.id}" style="display:none;background:#fafafa;">
-              <td colspan="13" style="padding:0;">
+              <td colspan="14" style="padding:0;">
                 <div id="detalle-cont-${e.id}" style="padding:16px 20px;">
                   <div class="spinner"></div>
                 </div>
@@ -11699,7 +11739,7 @@ async function renderResumenContent() {
     </table>
 
     <div class="hint" style="margin-top:10px;font-size:12px;color:var(--muted);text-align:right;">
-      <strong>Δ banco</strong> = extras y permisos del mes ya cargados en el banco. <strong>Al cierre</strong> = tardanzas + salidas tempranas del mes, la misma cuenta que hace el cierre: si pasan de 60 min, al cerrar se descuenta TODO del banco (rojo); si no, no se descuenta nada (gris). Pasá el mouse por el número para ver los días.
+      <strong>Ya en banco</strong> = lo que ya entró o salió del banco este mes al cargar extras (+), permisos (−) y ajustes. <strong>Al cierre</strong> = tardanzas + salidas tempranas del mes, la misma cuenta que hace el cierre: si pasan de 60 min, al cerrar se descuenta TODO del banco (rojo); si no, no se descuenta nada (gris); con 🔒 es lo que ya se descontó al cerrar. <strong>Neto del mes</strong> = Ya en banco + Al cierre: cómo termina el mes en el banco; abajo, el saldo que le queda. Pasá el mouse por los números para ver el detalle.
     </div>
   `;
 }
@@ -25469,7 +25509,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=83"></script>
+<script src="manuales.js?v=84"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
