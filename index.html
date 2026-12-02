@@ -11636,24 +11636,6 @@ async function renderResumenContent() {
 
   cont.innerHTML = `
     <div id="sug-fichadas-panel" style="display:none;"></div>
-    <!-- (2-nov-2026, JP) fichas como monedas, igual que el dashboard -->
-    ${(() => {
-      const pierden = Object.entries(porEmp).filter(([eid, r]) => { const emp = lista.find(e => e.id == eid); return emp && (r.errores || 0) > getMaxErr(emp); }).length;
-      const descuento = lista.filter(e => acumulado[e.id]?.supera).length;
-      const ms = [
-        ['#0d9488', '👥', Object.keys(porEmp).length, 'Colaboradores procesados'],
-        ['#16a34a', '✓',  tot.puntual, 'Días puntuales'],
-        ['#f59e0b', '⏰', tot.tarde,   'Llegadas tarde · ' + fmtMin(tot.min_tarde)],
-        ['#dc2626', '✗',  tot.ausente, 'Ausencias'],
-        ['#6366f1', '🎖', pierden,     'Pierden premio'],
-        ['#d97706', '⚠️', descuento,   'Descuento al cierre · +60 min'],
-      ];
-      return `<div class="dash-monedas" style="margin:4px 0 14px;">${ms.map(([c, ico, num, nom]) => `
-        <button type="button" class="dash-mon" style="--c:${c};cursor:default;" aria-label="${nom}" onmouseenter="dashGirar(this, true)" onmouseleave="dashGirar(this, false)">
-          <span class="bola">${_dashMonedaHtml(ico, num)}</span><span class="nom">${nom}</span>
-        </button>`).join('')}</div>`;
-    })()}
-
     <!-- (2-dic-2026, JP) una ficha con moneda por colaboradora: premio + banco del mes. Tocándola se abre el detalle. -->
     <style>
       .rs-fichas { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px; margin-top:16px; }
@@ -25604,7 +25586,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=88"></script>
+<script src="manuales.js?v=89"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
