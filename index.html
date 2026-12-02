@@ -12822,6 +12822,26 @@ async function renderDetalleEmpDia(empId) {
       .eq('empleado_id', empId).eq('estado', 'aprobado').gte('fecha', fechaDesde).lte('fecha', fechaHasta);
     (_perms || []).forEach(p => { (permDia[p.fecha] = permDia[p.fecha] || []).push(p); });
   } catch (e) { console.warn('[detalle] permisos', e); }
+  // (2-dic-2026, JP) Extras cargadas del mes: etiqueta verde con la punta, igual que los permisos.
+  const extraDia = {};
+  try {
+    const { data: _exts } = await sb.from('rrhh_horas_extras')
+      .select('fecha, minutos, motivo, compensacion')
+      .eq('empleado_id', empId).gte('fecha', fechaDesde).lte('fecha', fechaHasta);
+    (_exts || []).forEach(x => { (extraDia[x.fecha] = extraDia[x.fecha] || []).push(x); });
+  } catch (e) { console.warn('[detalle] extras', e); }
+  const extraHtml = (x) => {
+    const m0 = /^\[([a-z_]+)\]\s*/.exec(x.motivo || '');
+    let tipo = m0 ? m0[1] : inferirTipoExtra(x.motivo);
+    // las confirmadas desde sugerencias antes del 2-dic quedaron todas como despues_turno: la punta sale del texto
+    if (/Confirmada desde sugerencias/.test(x.motivo || '')) tipo = /ANTES del horario/.test(x.motivo) ? 'antes_turno' : /FRANCO/.test(x.motivo) ? 'franco' : 'despues_turno';
+    const motivo = (x.motivo || '').replace(/^\[[a-z_]+\]\s*/, '');
+    const punta = tipo === 'antes_turno' ? ' a la ENTRADA (vino antes)' : tipo === 'despues_turno' ? ' a la SALIDA (se quedó después)' : tipo === 'franco' ? ' en su franco' : '';
+    const min = Number(x.minutos) || 0;
+    const cuanto = `+${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
+    const destino = x.compensacion === 'pago' ? ' para pagar' : ' al banco';
+    return `<span title="${escapeHtml(motivo)}" style="display:inline-block;background:#d1fae5;color:#065f46;padding:1px 8px;border-radius:99px;font-size:10px;font-weight:600;margin:0 4px 3px 0;white-space:nowrap;">⏱ Extra${punta} · ${cuanto}${destino}</span>${motivo ? `<span style="font-size:10px;color:var(--muted);">${escapeHtml(motivo.slice(0, 40))}${motivo.length > 40 ? '…' : ''}</span>` : ''}<br>`;
+  };
   const _hhmm = (t) => t ? String(t).slice(0, 5) : '';
   const permisoHtml = (p) => {
     let txt;
@@ -12994,7 +13014,7 @@ async function renderDetalleEmpDia(empId) {
               <td style="padding:5px 10px;text-align:right;color:${(d.minutos_extra||0)>0?'var(--success)':'var(--muted)'};">${fmtMin(d.minutos_extra||0)}</td>
               <td style="padding:5px 10px;text-align:right;font-weight:600;color:${banco>=0?'var(--success)':'var(--danger)'};">${fmtMin(banco)}</td>
               <td style="padding:5px 10px;font-size:11px;">
-                ${(permDia[d.fecha] || []).map(permisoHtml).join('')}${(() => {
+                ${(permDia[d.fecha] || []).map(permisoHtml).join('')}${(extraDia[d.fecha] || []).map(extraHtml).join('')}${(() => {
                   if (d.error_salvado && anomalia) {
                     return `<span style="text-decoration:line-through;color:#0d9488;">${anomalia}</span><br><span style="color:#0d9488;font-size:10px;">✓ Salvado: ${escapeHtml(d.salvado_motivo||'')} <em style="color:var(--muted);">— ${escapeHtml(d.salvado_por||'')}</em></span>`;
                   }
@@ -14134,7 +14154,9 @@ async function sugAplicarExtra(id) {
   if (resp === null) return;  // canceló
   const minutosFinal = parseInt(resp, 10);
   if (!minutosFinal || minutosFinal <= 0) { toast('Minutos inválidos', 'error'); return; }
-  const motivoFinal = `[despues_turno] Confirmada desde sugerencias de fichadas — ${su.detalle || ''}`
+  // (2-dic-2026) la punta sale del texto de la sugerencia (antes estaba fija en despues_turno aunque hubiera venido antes)
+  const _tipoSug = /ANTES del horario/.test(su.detalle || '') ? 'antes_turno' : /FRANCO/.test(su.detalle || '') ? 'franco' : 'despues_turno';
+  const motivoFinal = `[${_tipoSug}] Confirmada desde sugerencias de fichadas — ${su.detalle || ''}`
     + (minutosFinal !== su.minutos ? ` (ajustado: ${su.minutos} → ${minutosFinal} min)` : '');
   const { data, error } = await sb.from('rrhh_horas_extras').insert({
     empleado_id: su.empleado_id, fecha: su.fecha, minutos: minutosFinal,
@@ -25531,7 +25553,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=85"></script>
+<script src="manuales.js?v=86"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
