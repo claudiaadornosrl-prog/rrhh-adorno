@@ -392,6 +392,18 @@ const salaryWorkflow = (() => {
       // Viáticos: solo al cierre de asistencias (igual que cct_negro)
       const viaticos = asistenciasCerradas ? viaticosFull * (diasTrabajados / 30) : 0;
       const totalNegro = fijo + viaticos;
+      // (2-dic-2026) Cierre de Asistencias: por la RPC, como el resto. El update directo de abajo lo bloqueaba la RLS
+      // EN SILENCIO cuando cerraba la encargada (Andrea quedaba sin viáticos).
+      if (inputs.soloAsistencias) {
+        const { data: exMono } = await sb.from('rrhh_liquidacion').select('id')
+          .eq('empleado_id', empleadoId).eq('periodo', periodoFull).limit(1);
+        if (!exMono?.[0]) return { skipped: true, motivo: 'Sin liq previa — no hay qué actualizar en modo soloAsistencias' };
+        const { error: eMono } = await sb.rpc('rrhh_liq_cargar_asistencias', {
+          p_liq: exMono[0].id, p_premio_cobra: false, p_premio: 0, p_viaticos: viaticos,
+          p_feriado_dias: 0, p_feriado: 0, p_puntos: 0, p_dias: diasTrabajados });
+        if (eMono) throw new Error('No se pudieron cargar los viáticos: ' + eMono.message);
+        return { liquidacion_id: exMono[0].id, soloAsistencias: true, monotributista: true, viaticos };
+      }
       // Mercadería: cuotas del mes desde la tabla nueva (respeta cuotas + estado).
       // BUG fix 19-jun-2026: usaba rrhh_retiro_mercaderia (singular vieja).
       let mercaderia_mono = 0;
@@ -1243,7 +1255,8 @@ const salaryWorkflow = (() => {
     if (_firmadas.size > 0) {
       const _nombresFirm = lista.filter(e => _firmadas.has(e.id))
         .map(e => `${e.apellido}, ${e.nombre}`).join('\n  • ');
-      const _continuar = confirm(`⚠️ ${_firmadas.size} liquidación(es) están CERRADAS (revisada/firmada/anulada):\n\n  • ${_nombresFirm}\n\nNO se van a procesar. Reabrí esas liquidaciones (click en 🔒) si querés que entren en el recálculo.\n\n¿Continuar con las abiertas?`);
+      // (2-dic-2026) la carga automática de Liquidación no pregunta: saltea las cerradas y sigue
+      const _continuar = opts.sinConfirmar ? true : confirm(`⚠️ ${_firmadas.size} liquidación(es) están CERRADAS (revisada/firmada/anulada):\n\n  • ${_nombresFirm}\n\nNO se van a procesar. Reabrí esas liquidaciones (click en 🔒) si querés que entren en el recálculo.\n\n¿Continuar con las abiertas?`);
       if (!_continuar) return { ok: [], errores: [] };
       lista = lista.filter(e => !_firmadas.has(e.id));
     }

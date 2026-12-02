@@ -28,6 +28,47 @@ function liqCierresIconos(locales, cierresMes, cierresSueldos, periodo, puedeCer
   }).join('')}</div>`;
 }
 
+// (2-dic-2026, JP) «Los premios se tienen que cargar cuando se cierran las asistencias, independientemente de que esté
+// o no la proforma». El cierre de Asistencias ya los carga; esto es la red: si el local tiene Asistencias cerradas, las
+// liquidaciones abiertas y NINGUNA tiene premio, viáticos ni feriado (el cierre falló, la proforma se armó después o se
+// reabrió Sueldos), los carga sola con la misma cuenta del cierre. Una vez por local y mes en cada sesión.
+const _liqAsisAutoHecho = new Set();
+async function liqAutoCargarAsistencias(liqsAll, local, periodo, isAdmin, isGerente) {
+  try {
+    if (!(isAdmin || isGerente) || typeof salaryWorkflow === 'undefined') return;
+    const miLocal = session.empleadoData?.local || session.local_gerencia;
+    const locales = (local === 'todos' ? ['alcorta', 'unicenter', 'oficina'] : [local])
+      .filter(l => isAdmin || l === miLocal)
+      .filter(l => !_liqAsisAutoHecho.has(`${l}::${periodo}`));
+    if (!locales.length) return;
+    const abiertas = (l) => liqsAll.filter(x => x.local === l && !['firmada', 'revisada', 'anulada'].includes(x.estado));
+    const candidatos = locales.filter(l => {
+      const ls = abiertas(l);
+      return ls.length && ls.every(x => !Number(x.premio_monto || 0) && !Number(x.viaticos || 0) && !Number(x.feriado_monto || 0));
+    });
+    if (!candidatos.length) return;
+    const [py, pm] = periodo.split('-').map(Number);
+    const { data: cierres } = await sb.from('rrhh_meses_cerrados').select('local').eq('año', py).eq('mes', pm).in('local', candidatos);
+    const cerrados = new Set((cierres || []).map(c => c.local));
+    const aCargar = candidatos.filter(l => cerrados.has(l));
+    if (!aCargar.length) return;
+    let ok = 0; const errs = [];
+    for (const l of aCargar) {
+      _liqAsisAutoHecho.add(`${l}::${periodo}`);
+      toast(`⏳ ${LOCALES[l]?.nombre || l}: las asistencias están cerradas — cargando premios, viáticos y feriados…`, '');
+      const r = await salaryWorkflow.liquidarMes(l, periodo, { soloAsistencias: true, silent: true, filtroNombre: '', sinConfirmar: true });
+      ok += r?.ok?.length || 0;
+      (r?.errores || []).forEach(e => errs.push(`${e.empleado?.apellido || ''}: ${e.error}`));
+    }
+    if (ok) toast(`✓ Premios, viáticos y feriados cargados en ${ok} liquidaciones`, 'success');
+    if (errs.length) {
+      console.warn('[liqAutoCargarAsistencias]', errs);
+      toast(`⚠ ${errs.length} liquidación(es) quedaron sin premio/viáticos/feriado: ${errs[0]}`, 'error');
+    }
+    if (ok && liqState.periodo === periodo) switchTab('liquidaciones');
+  } catch (e) { console.warn('[liqAutoCargarAsistencias]', e); }
+}
+
 async function renderLiquidaciones() {
   // Período por defecto (1-oct-2026, JP: "tiré un definitivo sobre octubre queriendo hacerlo
   // sobre septiembre"): mientras el mes ANTERIOR no esté cerrado en Sueldos (Cerrar mes) en
@@ -119,6 +160,7 @@ async function renderLiquidaciones() {
   if (local !== 'todos') qLiq = qLiq.eq('local', local);
   const { data: liqsRaw } = await qLiq;
   const liqsAll = liqsRaw || [];
+  if (liqState.subTab === 'sueldo') liqAutoCargarAsistencias(liqsAll, local, periodo, isAdmin, isGerente);   // (2-dic-2026) en segundo plano
 
   // ── FILTROS LOCALES (no recargan de Supabase) ──────────────────────
   const busqNorm = (liqState.busqueda || '').toLowerCase().trim();

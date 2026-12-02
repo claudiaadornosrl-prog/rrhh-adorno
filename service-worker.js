@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v573-debe-haber';
+const CACHE_VERSION = 'rrhh-v574-premios-auto';
 const ASSETS = [
   './',
   './index.html',
