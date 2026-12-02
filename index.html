@@ -12873,7 +12873,7 @@ async function renderDetalleEmpDia(empId) {
     const min = Number(x.minutos) || 0;
     const cuanto = `+${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
     const destino = x.compensacion === 'pago' ? ' para pagar' : ' al banco';
-    return `<span title="${escapeHtml(motivo)}" style="display:inline-block;background:#d1fae5;color:#065f46;padding:1px 8px;border-radius:99px;font-size:10px;font-weight:600;margin:0 4px 3px 0;white-space:nowrap;">⏱ Extra${punta} · ${cuanto}${destino}</span>${motivo ? `<span style="font-size:10px;color:var(--muted);">${escapeHtml(motivo.slice(0, 40))}${motivo.length > 40 ? '…' : ''}</span>` : ''}<br>`;
+    return `<span title="${escapeHtml(motivo)}" style="display:inline-block;max-width:100%;background:#d1fae5;color:#065f46;padding:2px 9px;border-radius:10px;font-size:10px;font-weight:600;line-height:1.35;margin:0 4px 3px 0;white-space:normal;overflow-wrap:anywhere;">⏱ Extra${punta} · ${cuanto}${destino}</span>${motivo ? `<span style="font-size:10px;color:var(--muted);">${escapeHtml(motivo.slice(0, 40))}${motivo.length > 40 ? '…' : ''}</span>` : ''}<br>`;
   };
   const _hhmm = (t) => t ? String(t).slice(0, 5) : '';
   const permisoHtml = (p) => {
@@ -12885,7 +12885,7 @@ async function renderDetalleEmpDia(empId) {
     else txt = '🙋 Permiso';
     const desc = p.descontar_banco && p.minutos_descontar ? ` · −${Math.floor(p.minutos_descontar / 60)}:${String(p.minutos_descontar % 60).padStart(2, '0')} del banco`
                : p.descontar_vacaciones ? ` · ${p.dias_descontar || 1} día(s) de vacaciones` : ' · sin descuento';
-    return `<span title="${escapeHtml(p.motivo || '')}" style="display:inline-block;background:#ede9fe;color:#5b21b6;padding:1px 8px;border-radius:99px;font-size:10px;font-weight:600;margin:0 4px 3px 0;white-space:nowrap;">${txt}${desc}</span>${p.motivo ? `<span style="font-size:10px;color:var(--muted);">${escapeHtml(p.motivo.slice(0, 40))}</span>` : ''}<br>`;
+    return `<span title="${escapeHtml(p.motivo || '')}" style="display:inline-block;max-width:100%;background:#ede9fe;color:#5b21b6;padding:2px 9px;border-radius:10px;font-size:10px;font-weight:600;line-height:1.35;margin:0 4px 3px 0;white-space:normal;overflow-wrap:anywhere;">${txt}${desc}</span>${p.motivo ? `<span style="font-size:10px;color:var(--muted);">${escapeHtml(p.motivo.slice(0, 40))}${p.motivo.length > 40 ? '…' : ''}</span>` : ''}<br>`;
   };
 
   const DIAS = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
@@ -13019,7 +13019,7 @@ async function renderDetalleEmpDia(empId) {
           <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:right;" title="Minutos que se fue antes del fin del turno">Salió antes</th>
           <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:right;">Extra</th>
           <th style="padding:6px 10px;font-size:10px;color:var(--muted);text-align:right;">Δ Banco</th>
-          <th style="padding:6px 10px;font-size:10px;color:var(--muted);">Observación</th>
+          <th style="padding:6px 10px;font-size:10px;color:var(--muted);min-width:220px;">Observación</th>
         </tr>
       </thead>
       <tbody>
@@ -13046,7 +13046,7 @@ async function renderDetalleEmpDia(empId) {
               <td style="padding:5px 10px;text-align:right;color:${(d.minutos_salida_temp||0)>(tolDet.minutos_temprano||5)?'var(--warning)':'var(--muted)'};">${fmtMin(d.minutos_salida_temp||0)}</td>
               <td style="padding:5px 10px;text-align:right;color:${(d.minutos_extra||0)>0?'var(--success)':'var(--muted)'};">${fmtMin(d.minutos_extra||0)}</td>
               <td style="padding:5px 10px;text-align:right;font-weight:600;color:${banco>=0?'var(--success)':'var(--danger)'};">${fmtMin(banco)}</td>
-              <td style="padding:5px 10px;font-size:11px;">
+              <td style="padding:5px 10px;font-size:11px;min-width:220px;max-width:340px;">
                 ${(permDia[d.fecha] || []).map(permisoHtml).join('')}${(extraDia[d.fecha] || []).map(extraHtml).join('')}${(() => {
                   if (d.error_salvado && anomalia) {
                     return `<span style="text-decoration:line-through;color:#0d9488;">${anomalia}</span><br><span style="color:#0d9488;font-size:10px;">✓ Salvado: ${escapeHtml(d.salvado_motivo||'')} <em style="color:var(--muted);">— ${escapeHtml(d.salvado_por||'')}</em></span>`;
