@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v571-detalle-titulo';
+const CACHE_VERSION = 'rrhh-v572-banco-dia-extra';
 const ASSETS = [
   './',
   './index.html',

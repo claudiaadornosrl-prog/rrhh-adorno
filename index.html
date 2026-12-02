@@ -11913,7 +11913,7 @@ async function procesarMes(periodo, local = null) {
     permisosPuntMap[`${p.empleado_id}_${p.fecha}`] = p;
     // Si descuenta del banco, mantener el mapa antiguo para compatibilidad
     if (p.descontar_banco) {
-      permisosMap[`${p.empleado_id}_${p.fecha}`] = p.minutos_descontar || 0;
+      permisosMap[`${p.empleado_id}_${p.fecha}`] = (permisosMap[`${p.empleado_id}_${p.fecha}`] || 0) + (p.minutos_descontar || 0);   // (2-dic-2026) varios el mismo día: se suman
     }
   });
   // También leer permisos viejos (rrhh_permisos) si existen
@@ -11934,7 +11934,7 @@ async function procesarMes(periodo, local = null) {
   const extrasMap = {};
   const francoDobleMap = {};      // extras ya acreditadas por franco trasladado (para re-ajustar)
   (extras || []).forEach(x => {
-    extrasMap[`${x.empleado_id}_${x.fecha}`] = x.minutos || 0;
+    extrasMap[`${x.empleado_id}_${x.fecha}`] = (extrasMap[`${x.empleado_id}_${x.fecha}`] || 0) + (x.minutos || 0);   // (2-dic-2026) varias el mismo día: se suman
     if ((x.motivo || '').startsWith('[franco_doble]')) francoDobleMap[`${x.empleado_id}_${x.fecha}`] = x;
   });
   const francoDobleExtras = [];   // francos trasladados a acreditar/ajustar (se escriben al final)
@@ -12021,7 +12021,7 @@ async function procesarMes(periodo, local = null) {
       else if (permPunt && permPunt.tipo === 'dia_completo') {
         // Día completo justificado por permiso aprobado
         estado = 'licencia';  // se trata como licencia para que no descuente
-        if (permPunt.descontar_banco) minBanco = -(permPunt.minutos_descontar || 0);
+        // (2-dic-2026) el descuento al banco lo hace más abajo «Permisos (restan del banco…)»; acá se restaba OTRA vez
       }
       else if (!turno) {
         // Sin turno planificado — si fichó, registramos puntual; si no, ignoramos
@@ -14204,6 +14204,7 @@ async function sugAplicarExtra(id) {
     observaciones: motivoFinal, creado_por: session.email,
   }).select().single();
   await auditLog('crear_hora_extra', 'rrhh_horas_extras', data.id, null, null, `${minutosFinal} min - sugerencia fichadas #${id}`);
+  await recalcularBancoDia(su.empleado_id, su.fecha);
   await sb.from('rrhh_fichadas_sugerencias').update({
     estado: 'aplicada', resuelto_por: session.email,
     resuelto_at: new Date().toISOString(), banco_mov_id: mov?.id || null,
@@ -14282,6 +14283,7 @@ async function sugAnularExtra(id) {
   const { error } = await sb.from('rrhh_horas_extras').delete().eq('id', su.extra_id);
   if (error) { toast('Error: ' + error.message, 'error'); return; }
   await auditLog('eliminar_hora_extra', 'rrhh_horas_extras', su.extra_id, null, null, `anulada por sugerencia #${id} (fichada no respalda)`);
+  await recalcularBancoDia(su.empleado_id, su.fecha);
   await sb.from('rrhh_fichadas_sugerencias').update({
     estado: 'aplicada', resuelto_por: session.email, resuelto_at: new Date().toISOString(),
   }).eq('id', id);
@@ -16720,6 +16722,7 @@ async function guardarExtra() {
   }
 
   await auditLog('crear_hora_extra', 'rrhh_horas_extras', data.id, null, null, `${minutos} min - ${motivoFinal}`);
+  await recalcularBancoDia(empleado_id, fecha);   // (2-dic-2026) el Δ Banco del día al toque
 
   // 🔔 Notif a admins si el que cargó es encargada (no admin)
   if (session.rol === 'gerente') {
@@ -16740,14 +16743,48 @@ async function guardarExtra() {
   renderAsisTab();
 }
 
+// (2-dic-2026, JP) Al cargar o borrar una hora extra, el Δ Banco del día (rrhh_asistencias_detalle.minutos_banco) se
+// recalcula solo, con la MISMA cuenta que «Procesar mes»: + extras del día (solo en día con turno normal y entrada y salida
+// fichadas; en un franco la extra va a la columna Extra) − permisos aprobados que descuentan del banco. Si el día todavía
+// no se procesó, no hace nada. Si la ventana del detalle de esa persona está abierta, la redibuja.
+async function recalcularBancoDia(empId, fecha) {
+  try {
+    if (!empId || !fecha) return;
+    const { data: d } = await sb.from('rrhh_asistencias_detalle')
+      .select('id, estado, entrada, salida, turno_id, minutos_banco, minutos_extra, turno:rrhh_turnos(es_franco, doble)')
+      .eq('empleado_id', empId).eq('fecha', fecha).maybeSingle();
+    if (!d) return;
+    const [{ data: exts }, { data: perms }] = await Promise.all([
+      sb.from('rrhh_horas_extras').select('minutos').eq('empleado_id', empId).eq('fecha', fecha),
+      sb.from('rrhh_permisos_puntuales').select('minutos_descontar, descontar_banco')
+        .eq('empleado_id', empId).eq('fecha', fecha).eq('estado', 'aprobado'),
+    ]);
+    const extra = (exts || []).reduce((s, x) => s + (Number(x.minutos) || 0), 0);
+    const perm = (perms || []).filter(p => p.descontar_banco).reduce((s, p) => s + (Number(p.minutos_descontar) || 0), 0);
+    const turnoNormal = !!d.turno_id && !d.turno?.es_franco;
+    const cuentaExtra = turnoNormal && d.entrada && d.salida && ['puntual', 'tarde'].includes(d.estado);
+    const upd = {};
+    const nuevo = (cuentaExtra ? extra : 0) - perm;
+    if (nuevo !== (d.minutos_banco || 0)) upd.minutos_banco = nuevo;
+    if (d.turno?.es_franco && !d.turno?.doble && d.entrada && (d.minutos_extra || 0) !== extra) upd.minutos_extra = extra;
+    if (Object.keys(upd).length) {
+      const { error } = await sb.from('rrhh_asistencias_detalle').update(upd).eq('id', d.id);
+      if (error) { console.warn('[recalcularBancoDia]', error.message); return; }
+    }
+    if (document.getElementById(`detalle-cont-${empId}`)) renderDetalleEmpDia(empId);
+  } catch (e) { console.warn('[recalcularBancoDia]', e); }
+}
+
 async function eliminarExtra(id) {
   if (await _gate('rrhh.asistencias_corregir', 'eliminarExtra', arguments)) return;   // (13-nov-2026) permiso del Hub · (14-nov) 📷 registra quién
   if (!confirm('¿Eliminar esta hora extra? Si estaba en banco también se va a borrar el movimiento.')) return;
+  const { data: _ex } = await sb.from('rrhh_horas_extras').select('empleado_id, fecha').eq('id', id).maybeSingle();   // (2-dic-2026) para recalcular el día
   // Borrar movimiento de banco asociado
   await sb.from('rrhh_banco_minutos').delete().eq('referencia_tipo','horas_extras').eq('referencia_id', id);
   const { error } = await sb.from('rrhh_horas_extras').delete().eq('id', id);
   if (error) { toast('Error: ' + error.message, 'error'); return; }
   await auditLog('eliminar_hora_extra', 'rrhh_horas_extras', id, null, null, null);
+  if (_ex) await recalcularBancoDia(_ex.empleado_id, _ex.fecha);
   toast('Eliminado', 'info');
   renderAsisTab();
 }
@@ -25588,7 +25625,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=89"></script>
+<script src="manuales.js?v=90"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=5"></script>
 <script src="liquidaciones.js?v=24"></script>
