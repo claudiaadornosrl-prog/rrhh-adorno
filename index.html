@@ -10944,7 +10944,7 @@ async function renderFichadas(cont) {
     .order('fecha_hora', { ascending: false })
     .limit(2000);
   if (localFiltro) q = q.eq('local', localFiltro);
-  const { data, error } = await q;
+  const [{ data, error }] = await Promise.all([q, _cargarFotosEmp()]);   // (3-dic-2026) + fotos para la tabla
   const elc = document.getElementById('fich-container');
   if (error) { elc.innerHTML = `<div style="color:var(--danger)">${_errTxt(error)}</div>`; return; }
   if (!data || data.length === 0) {
@@ -11011,7 +11011,7 @@ function pintarFichadas() {
           <tr style="border-top:1px solid var(--border);">
             <td style="padding:8px 14px;font-size:13px;font-family:monospace;">${r.fecha}</td>
             <td style="padding:8px 14px;font-size:13px;font-family:monospace;font-weight:600;">${r.hora.substring(0,5)}</td>
-            <td style="padding:8px 14px;font-size:13px;">${r.empleado ? escapeHtml(r.empleado.nombre_completo) : `<em style="color:var(--warning);">${escapeHtml(r.anviz_last_name||'')} ${escapeHtml(r.anviz_first_name||'')} (sin match)</em>`}</td>
+            <td style="padding:6px 14px;font-size:13px;">${r.empleado ? _conFoto(r.empleado_id, escapeHtml(r.empleado.nombre_completo), r.empleado.nombre_completo) : `<em style="color:var(--warning);">${escapeHtml(r.anviz_last_name||'')} ${escapeHtml(r.anviz_first_name||'')} (sin match)</em>`}</td>
             <td style="padding:8px 14px;"><span class="emp-tag local-${r.local}">${LOCALES[r.local]?.nombre || r.local}</span></td>
             <td style="padding:8px 14px;font-size:12px;color:var(--muted);">${escapeHtml(r.dispositivo_nombre || '—')}</td>
           </tr>
@@ -25830,7 +25830,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=99"></script>
+<script src="manuales.js?v=100"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
 <script src="liquidaciones.js?v=27"></script>
