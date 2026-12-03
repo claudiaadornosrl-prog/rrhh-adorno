@@ -24966,7 +24966,9 @@ const salaryEngine = (() => {
       remunerativo, es_descuento
     };
   }
-  function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+  // (3-dic-2026) Medio centavo para arriba, como el estudio (MEMOSOFT). El 1e-7 corrige que 156799.005 se guarda como
+  // 156799.00499999… y Math.round lo bajaba (Noguera nov-2026: jubilación ,00 en vez de ,01).
+  function round2(n) { const x = Number(n) || 0; return Math.round((x + (x < 0 ? -1e-7 : 1e-7)) * 100) / 100; }
 
   /**
    * Cálculo puro del RECIBO BLANCO según CCT 130/75.
@@ -25052,7 +25054,9 @@ const salaryEngine = (() => {
       }
     }
 
-    const total_rem = basico + dia_gremio + antiguedad + presentismo + otrosRem;
+    // (3-dic-2026) Como MEMOSOFT: los totales son la suma de los renglones ya redondeados (antes se redondeaba el total
+    // sin redondear y podía quedar a 1 centavo del recibo del estudio).
+    const total_rem = round2(round2(basico) + round2(dia_gremio) + round2(antiguedad) + round2(presentismo) + round2(otrosRem));
 
     // ── No remunerativos ──
     const sumafija_nr = (suma_fija_nr || 0) * fraccionNR;
@@ -25073,14 +25077,14 @@ const salaryEngine = (() => {
     if (recompos > 0) {
       conceptos.push(concepto(80, '0497', 'Recompos Ac. 2026', recompos_nr, fraccionNR * 100, recompos, false));
     }
-    const total_nr = sumafija_nr + ant_nr + pres_nr + recompos;
+    const total_nr = round2(round2(sumafija_nr) + round2(ant_nr) + round2(pres_nr) + round2(recompos));
 
-    const bruto = total_rem + total_nr;
+    const bruto = round2(total_rem + total_nr);
 
     // ── Descuentos ──
     // directora (Claudia): el recibo del estudio no lleva ningún descuento.
-    const jubilacion = directora ? 0 : total_rem * PCT.JUB;
-    const ley19032   = directora ? 0 : total_rem * PCT.LEY19032;
+    const jubilacion = directora ? 0 : round2(total_rem * PCT.JUB);
+    const ley19032   = directora ? 0 : round2(total_rem * PCT.LEY19032);
     // OS: base AFIP depende de la OS. Para OSECAC = bruto. Para otras = total_rem.
     // Esto coincide con cómo el estudio carga los conceptos: OSECAC usa códigos NR que
     // imputan a OS (0490/0492/0493/0496), las demás usan códigos que NO imputan (0491/0494/0495/0497).
@@ -25088,9 +25092,9 @@ const salaryEngine = (() => {
     // a mano y el === estricto la dejaba con base rem (diferencia de $5.136
     // vs el estudio). Cualquier variante de OSECAC usa base bruto.
     const baseOS = (String(obra_social_codigo || '').trim().toLowerCase() === 'osecac') ? bruto : total_rem;
-    const os         = directora ? 0 : baseOS * PCT.OS;
-    const sec        = fuera_convenio ? 0 : bruto * PCT.SEC;
-    const faecys     = fuera_convenio ? 0 : bruto * PCT.FAECYS;
+    const os         = directora ? 0 : round2(baseOS * PCT.OS);
+    const sec        = fuera_convenio ? 0 : round2(bruto * PCT.SEC);
+    const faecys     = fuera_convenio ? 0 : round2(bruto * PCT.FAECYS);
 
     if (!directora) {
       conceptos.push(concepto(100, '1001', 'Jubilación', total_rem, PCT.JUB * 100, jubilacion, true, true));
@@ -25102,8 +25106,8 @@ const salaryEngine = (() => {
       conceptos.push(concepto(140, '1012', 'FAECYS', bruto, PCT.FAECYS * 100, faecys, true, true));
     }
 
-    const total_descuentos = jubilacion + ley19032 + os + sec + faecys;
-    const neto = bruto - total_descuentos;
+    const total_descuentos = round2(jubilacion + ley19032 + os + sec + faecys);
+    const neto = round2(bruto - total_descuentos);
 
     return {
       conceptos: conceptos.map(c => ({ ...c, importe: round2(c.importe) })),
@@ -25670,9 +25674,9 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=92"></script>
+<script src="manuales.js?v=93"></script>
 <script src="exportaciones.js?v=9"></script>
-<script src="salary-workflow.js?v=7"></script>
+<script src="salary-workflow.js?v=8"></script>
 <script src="liquidaciones.js?v=25"></script>
 <script>
 // ⇪ Aviso de Bloq Mayús en campos de contraseña (agregado 14-ago-2026)

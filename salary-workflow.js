@@ -1025,7 +1025,7 @@ const salaryWorkflow = (() => {
       // total SIN vacaciones y el efectivo queda = vacaciones pagadas.
       const totalNegroReal = fijoFinal + comisionFinal + premioFinal + viaticosFinal + extras + feriadoFinal;
       const neto_objetivo_db = totalNegroReal;
-      const comisionVentaBruta = salaryEngine.calcularComisionVentaParaNeto({
+      const comisionVentaBrutaExacta = salaryEngine.calcularComisionVentaParaNeto({
         neto_objetivo: neto_objetivo_db,
         neto_recibo_base: recibo.totales.neto,
         obra_social_codigo: emp.obra_social_codigo || '',
@@ -1034,7 +1034,7 @@ const salaryWorkflow = (() => {
       // Recalcular recibo agregando la comisión venta como otros_remunerativos
       // (suma al total_rem, no lleva antigüedad ni presentismo) pero imprimiéndolo
       // como concepto 'Comisiones' código 0018 (como hace el estudio contable).
-      reciboFinal = salaryEngine.calcularReciboCCT({
+      const _recibo0018 = (x) => salaryEngine.calcularReciboCCT({
         basico_escala: Number(emp.categoria.sueldo_basico),
         fecha_ingreso: emp.fecha_ingreso,
         periodo, dias_trabajados: dias_recibo,
@@ -1042,7 +1042,7 @@ const salaryWorkflow = (() => {
         suma_fija_nr: Number(paritaria.suma_fija_nr),
         recompos_nr: Number(paritaria.recompos_nr),
         fuera_convenio, directora,
-        otros_remunerativos: (otros_rem || 0) + comisionVentaBruta,
+        otros_remunerativos: (otros_rem || 0) + x,
         fraccion_no_rem_override: fraccionNR,
         otros_rem_concepto: {
           codigo: '0018',
@@ -1050,6 +1050,27 @@ const salaryWorkflow = (() => {
           unidades_pct: dias_recibo,
         },
       });
+      // (3-dic-2026) El recibo redondea como el estudio (renglones al centavo): con el 0018 «exacto» del solver el neto
+      // puede quedar a ±1 centavo del total. Se prueba el 0018 en centavos alrededor y se queda con el que clava el neto.
+      let comisionVentaBruta = comisionVentaBrutaExacta;
+      if (comisionVentaBrutaExacta > 0) {
+        const x0 = Math.round(comisionVentaBrutaExacta * 100);
+        let mejor = null;
+        for (let k = 0; k <= 6; k++) {
+          for (const d of (k ? [k, -k] : [0])) {
+            const x = (x0 + d) / 100;
+            if (x <= 0) continue;
+            const r = _recibo0018(x);
+            const dif = Math.abs(r.totales.neto - neto_objetivo_db);
+            if (!mejor || dif < mejor.dif - 1e-9) mejor = { x, r, dif };
+          }
+          if (mejor && mejor.dif < 0.005) break;
+        }
+        comisionVentaBruta = mejor.x;
+        reciboFinal = mejor.r;
+      } else {
+        reciboFinal = _recibo0018(comisionVentaBruta);
+      }
       efectivo = vacacionesPago;   // doble blanco: solo las vacaciones pagadas van por efectivo
       // ajuste_blanco ahora = bruto del ítem 'Comisiones 0018' agregado por solver
       // (cambio de significado vs v1 que era delta del básico, mismo campo en DB).
