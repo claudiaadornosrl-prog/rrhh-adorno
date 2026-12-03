@@ -10944,9 +10944,23 @@ async function renderFichadas(cont) {
     .order('fecha_hora', { ascending: false })
     .limit(2000);
   if (localFiltro) q = q.eq('local', localFiltro);
-  const [{ data, error }] = await Promise.all([q, _cargarFotosEmp()]);   // (3-dic-2026) + fotos para la tabla
+  // (3-dic-2026, JP) + las marcas del fichador NUEVO (cámara / celular), que mientras está en prueba graba aparte en
+  // rrhh_fichadas_camara: se muestran con 📷, solo para mirar y comparar; no entran en el resumen ni en los sueldos.
+  let qc = sb.from('rrhh_fichadas_camara')
+    .select('id, fecha, hora, empleado_id, local, equipo')
+    .gte('fecha', fechaDesde).lte('fecha', fechaHasta)
+    .order('fecha_hora', { ascending: false })
+    .limit(2000);
+  if (localFiltro) qc = qc.eq('local', localFiltro);
+  const [{ data: dataAnviz, error }, , resCam] = await Promise.all([q, _cargarFotosEmp(), Promise.resolve(qc).catch(() => ({ data: [] }))]);   // (3-dic-2026) + fotos para la tabla
   const elc = document.getElementById('fich-container');
   if (error) { elc.innerHTML = `<div style="color:var(--danger)">${_errTxt(error)}</div>`; return; }
+  const cam = (resCam?.data || []).map(c => ({
+    ...c, origen: 'camara', dispositivo_nombre: c.equipo,
+    empleado: c.empleado_id && _fotosEmp?.[c.empleado_id] ? { nombre_completo: _fotosEmp[c.empleado_id].nombre_completo } : null,
+  }));
+  const data = [...(dataAnviz || []).map(r => ({ ...r, origen: 'anviz' })), ...cam]
+    .sort((a, b) => (b.fecha + ' ' + b.hora).localeCompare(a.fecha + ' ' + a.hora));
   if (!data || data.length === 0) {
     elc.innerHTML = `<div class="card">
       <div class="placeholder">
@@ -10966,7 +10980,8 @@ async function renderFichadas(cont) {
 }
 
 // ── Tabla de fichadas: filtro por colaborador + "mostrar más" ──────────
-let _fichData = [], _fichFiltroEmp = '', _fichLimite = 500;
+let _fichData = [], _fichFiltroEmp = '', _fichLimite = 500, _fichOrigen = '';
+function setFichOrigen(v) { _fichOrigen = v; _fichLimite = 500; pintarFichadas(); }
 
 function setFichEmp(v) { _fichFiltroEmp = v; _fichLimite = 500; pintarFichadas(); }
 function verMasFichadas() { _fichLimite += 500; pintarFichadas(); }
@@ -10978,7 +10993,8 @@ function pintarFichadas() {
                        : `${r.anviz_last_name||''} ${r.anviz_first_name||''} (sin match)`.trim();
   const nombres = [...new Set(_fichData.map(nombreDe))].sort((a,b)=>a.localeCompare(b));
   if (_fichFiltroEmp && !nombres.includes(_fichFiltroEmp)) _fichFiltroEmp = '';
-  const data = _fichFiltroEmp ? _fichData.filter(r => nombreDe(r) === _fichFiltroEmp) : _fichData;
+  const nCam = _fichData.filter(r => r.origen === 'camara').length;
+  const data = _fichData.filter(r => (!_fichFiltroEmp || nombreDe(r) === _fichFiltroEmp) && (!_fichOrigen || r.origen === _fichOrigen));
 
   const empleadosUnicos = new Set(data.map(r => r.empleado_id || `unmatched:${r.anviz_last_name}`));
   const fechasUnicas = new Set(data.map(r => r.fecha));
@@ -10989,11 +11005,17 @@ function pintarFichadas() {
       <div class="metric-card accent"><div class="label">Fichadas${_fichFiltroEmp ? ' (filtradas)' : ' del mes'}</div><div class="value">${data.length.toLocaleString('es-AR')}</div></div>
       <div class="metric-card"><div class="label">Colaboradores distintos</div><div class="value">${empleadosUnicos.size}</div></div>
       <div class="metric-card"><div class="label">Días con fichadas</div><div class="value">${fechasUnicas.size}</div></div>
+      <div class="metric-card" title="Marcas del fichador nuevo (cámara y celular), en prueba: solo para mirar, no cuentan para el resumen ni los sueldos"><div class="label">📷 Sistema nuevo</div><div class="value">${nCam.toLocaleString('es-AR')}</div></div>
     </div>
-    <div style="margin-top:12px;">
+    <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
       <select onchange="setFichEmp(this.value)" style="max-width:320px;">
         <option value="">👤 Todos los colaboradores</option>
         ${nombres.map(n => `<option value="${escapeHtml(n)}" ${n===_fichFiltroEmp?'selected':''}>${escapeHtml(n)}</option>`).join('')}
+      </select>
+      <select onchange="setFichOrigen(this.value)" style="max-width:260px;" title="De qué sistema viene cada marca">
+        <option value="" ${!_fichOrigen?'selected':''}>🕐 Todos los sistemas</option>
+        <option value="anviz" ${_fichOrigen==='anviz'?'selected':''}>Reloj Anviz</option>
+        <option value="camara" ${_fichOrigen==='camara'?'selected':''}>📷 Sistema nuevo (prueba)</option>
       </select>
     </div>
     <table style="width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;border:1px solid var(--border);margin-top:12px;">
@@ -11008,12 +11030,12 @@ function pintarFichadas() {
       </thead>
       <tbody>
         ${visibles.map(r => `
-          <tr style="border-top:1px solid var(--border);">
+          <tr style="border-top:1px solid var(--border);${r.origen === 'camara' ? 'background:#faf6fb;' : ''}">
             <td style="padding:8px 14px;font-size:13px;font-family:monospace;">${r.fecha}</td>
             <td style="padding:8px 14px;font-size:13px;font-family:monospace;font-weight:600;">${r.hora.substring(0,5)}</td>
             <td style="padding:6px 14px;font-size:13px;">${r.empleado ? _conFoto(r.empleado_id, escapeHtml(r.empleado.nombre_completo), r.empleado.nombre_completo) : `<em style="color:var(--warning);">${escapeHtml(r.anviz_last_name||'')} ${escapeHtml(r.anviz_first_name||'')} (sin match)</em>`}</td>
             <td style="padding:8px 14px;"><span class="emp-tag local-${r.local}">${LOCALES[r.local]?.nombre || r.local}</span></td>
-            <td style="padding:8px 14px;font-size:12px;color:var(--muted);">${escapeHtml(r.dispositivo_nombre || '—')}</td>
+            <td style="padding:8px 14px;font-size:12px;color:var(--muted);">${r.origen === 'camara' ? `<span title="Fichador nuevo en prueba: solo para mirar, no cuenta para el resumen ni los sueldos" style="background:#ede4f0;color:#6b3a73;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;margin-right:6px;white-space:nowrap;">📷 Nuevo</span>` : ''}${escapeHtml(r.dispositivo_nombre || '—')}</td>
           </tr>
         `).join('')}
       </tbody>
@@ -25830,7 +25852,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=100"></script>
+<script src="manuales.js?v=101"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
 <script src="liquidaciones.js?v=27"></script>
