@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v581-fotos-tablas';
+const CACHE_VERSION = 'rrhh-v582-fotos-permisos';
 const ASSETS = [
   './',
   './index.html',

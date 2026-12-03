@@ -13876,7 +13876,7 @@ async function listarPermisos() {
     .order('created_at', { ascending: false });
   if (permisosState.filtro !== 'todos') q = q.eq('estado', permisosState.filtro);
 
-  const { data: permisosRaw, error } = await q;
+  const [{ data: permisosRaw, error }] = await Promise.all([q, _cargarFotosEmp()]);   // (3-dic-2026) + fotos para la tabla
   if (error) {
     cont.innerHTML = `<div class="card" style="color:var(--danger);">Error: ${_errTxt(error)}</div>`;
     return;
@@ -13981,7 +13981,7 @@ async function listarPermisos() {
             return `
               <tr style="border-top:1px solid var(--border);">
                 <td style="padding:9px 14px;font-family:monospace;font-size:12px;">${p.fecha}</td>
-                <td style="padding:9px 14px;font-weight:600;">${escapeHtml(p.empleado?.nombre_completo || '—')}</td>
+                <td style="padding:7px 14px;font-weight:600;">${_conFoto(p.empleado_id || p.empleado?.id, escapeHtml(p.empleado?.nombre_completo || '—'), p.empleado?.nombre_completo)}</td>
                 <td style="padding:9px 14px;"><span class="local-tag ${p.empleado?.local}">${LOCALES[p.empleado?.local]?.nombre || '—'}</span></td>
                 <td style="padding:9px 14px;"><span style="background:${tipo.bg};color:${tipo.color};padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;">${tipo.label}</span></td>
                 <td style="padding:9px 14px;font-family:monospace;font-size:12px;">${horario}</td>
@@ -25830,7 +25830,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=98"></script>
+<script src="manuales.js?v=99"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
 <script src="liquidaciones.js?v=27"></script>
