@@ -101,7 +101,7 @@ const MANUAL_GERENTE = [
       'Click en una colaboradora abre el detalle con los movimientos del año + botón para descargar PDF de cada uno.',
       'En "Pendientes" aprobás o rechazás los pedidos que mandaron las vendedoras.',
       '⚠ Superposición: si en esas fechas ya hay otra persona del local de vacaciones (o pidiéndolas), el pedido aparece marcado en rojo, el push de aviso lo dice, y al aprobar el sistema pide confirmación explícita. Se puede aprobar igual, pero nunca por descuido.',
-      'Botón "+ Asignar vacaciones" carga directo (sin pasar por aprobación). Si esa persona ya tiene vacaciones cargadas que se pisan con las fechas elegidas, el sistema no la deja cargar y te muestra cuáles son (con fechas y estado): si son las mismas no hay nada que hacer; si querés otras, editá o cancelá esas primero.',
+      'Botón "+ Asignar vacaciones" carga directo (sin pasar por aprobación; las aclaraciones de la ventana se ven tocando ⓘ al lado del título). Desde el 3-dic-2026 la pestaña 🧮 Saldos muestra una ficha por colaboradora con su cara y los días pendientes; tocándola se abre el detalle. Si esa persona ya tiene vacaciones cargadas que se pisan con las fechas elegidas, el sistema no la deja cargar y te muestra cuáles son (con fechas y estado): si son las mismas no hay nada que hacer; si querés otras, editá o cancelá esas primero.',
     'Permiso de día completo que descuenta vacaciones: al aprobarlo se genera solo el registro de vacaciones (para el PDF firmable) y el día se descuenta del año más viejo que todavía tenga saldo (FIFO), nunca de uno agotado (arreglado el 13-nov-2026).',
     ],
     img: null,
@@ -315,7 +315,7 @@ const MANUAL_ADMIN = [
     tab: 'vacaciones', icon: '🌴', titulo: 'Vacaciones',
     desc: 'Pendientes de aprobar, próximas, saldos por año e historial. Asignar, pagar días y carga masiva.',
     pasos: [
-      'Pestañas: ⏳ Pendientes (aprobar/rechazar; avisa si se superpone con otra del local), ✅ Próximas, 🧮 Saldos (días correspondientes / tomados / pendientes por año) y 📋 Historial. Íconos: ➕ asignar directo, 💵 pagar días sin tomarlos, 📥 carga masiva.',
+      'Pestañas: ⏳ Pendientes (aprobar/rechazar; avisa si se superpone con otra del local), ✅ Próximas, 🧮 Saldos (días correspondientes / tomados / pendientes por año; desde el 3-dic-2026 en fichas con la cara de cada una, los días pendientes grandes, «tomó X de Y», los años con saldo y la antigüedad; tocando la ficha se abre su detalle; «📋 Ver tabla» muestra la tabla de antes) y 📋 Historial. En «+ Asignar vacaciones» las aclaraciones (queda aprobada al toque; si la fecha ya pasó queda tomada, si es futura aprobada, y descuenta del saldo) están ocultas: se ven tocando ⓘ al lado del título. Íconos: ➕ asignar directo, 💵 pagar días sin tomarlos, 📥 carga masiva.',
       'Los saldos del año se generan solos a partir de julio (cron) según la antigüedad al 31/12: menos de 5 años 14 días, 5 a 9 → 21, 10 a 19 → 28, 20 o más → 35 (Oficina en días hábiles: 10/15/20/25). Las tomas descuentan primero del año más viejo.',
       'Pago de días sin tomar (máximo una semana por año, y solo si el año tiene al menos 3 semanas): al aprobarlo, el sistema sugiere el importe = promedio de fijo + comisión de las últimas 3 liquidaciones ÷ 30 × días × 1,20, y se puede corregir antes de guardar. En Oficina los días se piden en hábiles pero se pagan corridos: 5 días hábiles = la semana entera = 7 días (desde el 28-nov-2026).',
       'Cada toma o pago genera su papel de conformidad para firmar; vuelve por mail con QR y queda archivado en Documentos.',

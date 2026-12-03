@@ -5215,7 +5215,7 @@ async function renderVacContent() {
     // El año en curso aparece recién el 1/1 del año siguiente.
     const _añoHoy = new Date().getFullYear();
     let q = sb.from('rrhh_vacaciones')
-      .select(`*, empleado:rrhh_empleados!inner(id, nombre_completo, local, estado, fecha_ingreso)`)
+      .select(`*, empleado:rrhh_empleados!inner(id, nombre_completo, nombre, apellido, foto_url, local, estado, fecha_ingreso)`)
       .eq('empleado.estado', 'activo')
       .lt('año', _añoHoy);
     const { data } = await q;
@@ -5242,7 +5242,46 @@ async function renderVacContent() {
       (a.empleado?.nombre_completo||'').localeCompare(b.empleado?.nombre_completo||'')
     );
     const añoActual = new Date().getFullYear();
+    // (3-dic-2026, JP) Fichas con la moneda (la cara de la vendedora) y los días pendientes, como Resumen mensual y Banco.
+    // Tocarla abre el detalle de vacaciones (abrirDetalleVacEmpleada). La tabla de antes queda con «📋 Ver tabla».
+    const fichasVac = lista.map(s => {
+      const e = s.empleado || {}, p = s.pendientes || 0;
+      const ini = initials(e.apellido, e.nombre) !== '?' ? initials(e.apellido, e.nombre)
+        : (e.nombre_completo || '?').split(/[ ,]+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('');
+      const inner = e.foto_url ? `<img src="${escapeHtml(e.foto_url)}" alt="">` : `<span class="ini">${escapeHtml(ini)}</span>`;
+      const nomCorto = (() => { const [ap, no] = (e.nombre_completo || '').split(','); return no ? `${no.trim().split(' ')[0]} ${ap.trim().split(' ')[0]}` : (e.nombre_completo || ''); })();
+      const años = s.detallePorAño.filter(d => d.pend > 0).sort((a, b) => a.año - b.año)
+        .map(d => `<span style="white-space:nowrap;background:${d.año < añoActual ? '#fef3c7' : '#dbeafe'};color:${d.año < añoActual ? '#92400e' : '#1e40af'};padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;">${d.año}: ${d.pend}</span>`).join(' ');
+      return `<button type="button" class="rs-ficha" data-emp="${e.id}" onclick="abrirDetalleVacEmpleada(${e.id}, ${añoActual})" title="${escapeHtml(e.nombre_completo || '')} · corresponden ${s.corresp}, tomadas ${s.tomados} · tocá para ver el detalle">
+        <div class="emp-avatar emp-coin" style="--c:${p > 0 ? '#0d9488' : '#9ca3af'};">${_empMonedaHtml(inner)}</div>
+        <span class="nom">${escapeHtml(nomCorto)}</span>
+        ${!localFiltro ? `<span class="emp-tag local-${e.local || ''}">${LOCALES[e.local]?.nombre || '—'}</span>` : ''}
+        <span class="ban"><small>Días pendientes</small><strong style="color:${p > 0 ? 'var(--accent2)' : 'var(--muted)'};">${p}</strong><small style="text-transform:none;letter-spacing:0;">tomó ${s.tomados} de ${s.corresp}</small></span>
+        ${años ? `<span style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;">${años}</span>` : ''}
+        <span style="font-size:11px;color:var(--muted);">${e.fecha_ingreso ? escapeHtml(antigüedad(e.fecha_ingreso) || '') : ''}</span>
+      </button>`;
+    }).join('');
     cont.innerHTML = `
+      <style>
+        .rs-fichas { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px; margin-top:6px; }
+        .rs-ficha { min-width:0; display:flex; flex-direction:column; align-items:center; gap:8px; padding:18px 12px 16px; background:var(--card, #fff);
+          border:1px solid var(--border); border-radius:22px; cursor:pointer; text-align:center; font:inherit; color:var(--text);
+          perspective:420px; transition:box-shadow .15s, transform .15s, border-color .15s; }
+        .rs-ficha:hover { border-color:var(--accent2); box-shadow:0 6px 18px rgba(0,0,0,.08); transform:translateY(-2px); }
+        .rs-ficha .emp-avatar { width:92px; height:92px; font-size:26px; }
+        .rs-ficha .emp-coin .cara .ini { font-size:26px; }
+        .rs-ficha .nom { font-weight:700; font-size:14px; line-height:1.2; min-height:34px; display:flex; align-items:center; }
+        .rs-ficha .ban { display:flex; flex-direction:column; align-items:center; gap:1px; background:#f8f7fa; border-radius:14px; padding:6px 14px; width:100%; max-width:170px; }
+        .rs-ficha .ban small { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+        .rs-ficha .ban strong { font-size:24px; font-variant-numeric:tabular-nums; }
+        @media (hover: hover) and (prefers-reduced-motion: no-preference) { .rs-ficha:hover .emp-coin .moneda { animation: emp-giro 1.4s linear infinite; } }
+        @media (max-width: 520px) { .rs-fichas { grid-template-columns:repeat(2, 1fr); gap:10px; } .rs-ficha .emp-avatar { width:72px; height:72px; } }
+      </style>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+        <button type="button" class="btn small" onclick="(function(b){const w=document.getElementById('vac-tabla-wrap');const f=document.getElementById('vac-fichas');const t=w.style.display==='none';w.style.display=t?'':'none';f.style.display=t?'none':'';b.textContent=t?'🪙 Ver fichas':'📋 Ver tabla';})(this)">📋 Ver tabla</button>
+      </div>
+      <div class="rs-fichas" id="vac-fichas">${fichasVac || '<div style="color:var(--muted);padding:20px;">Sin saldos.</div>'}</div>
+      <div id="vac-tabla-wrap" style="display:none;">
       <table style="width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;border:1px solid var(--border);">
         <thead>
           <tr style="background:#f9fafb;text-align:left;">
@@ -5283,6 +5322,7 @@ async function renderVacContent() {
       <div style="margin-top:10px;font-size:11px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap;">
         <span><span style="background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;">amarillo</span> = saldo de años anteriores (arrastre)</span>
         <span><span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:4px;">azul</span> = año en curso</span>
+      </div>
       </div>
     `;
 
@@ -15485,8 +15525,8 @@ async function abrirAsignarVacacion() {
   const html = `
     <div class="modal-bg" id="asignvac-modal" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">
       <div class="modal" style="background:white;border-radius:12px;padding:24px;max-width:520px;width:100%;max-height:92vh;overflow-y:auto;">
-        <h3 style="margin:0 0 4px;">+ Asignar vacaciones</h3>
-        <p style="margin:0 0 16px;color:var(--muted);font-size:13px;">Cargás las vacaciones directo en una vendedora — queda aprobada al toque, sin pasar por solicitud.</p>
+        <!-- (3-dic-2026, JP) los textos explicativos van como notas ocultas: se ven tocando ⓘ -->
+        <h3 style="margin:0 0 16px;">+ Asignar vacaciones <button type="button" onclick="const n=document.getElementById('asg-notas');n.hidden=!n.hidden;" title="Ver notas" aria-label="Ver notas" style="background:none;border:none;cursor:pointer;font-size:15px;color:inherit;opacity:.75;padding:0 4px;vertical-align:middle;">ⓘ</button></h3>
 
         <div style="display:grid;gap:12px;">
           <div>
@@ -15512,7 +15552,8 @@ async function abrirAsignarVacacion() {
             <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;">Observaciones (opcional)</label>
             <textarea id="asg-obs" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;" placeholder="Ej: vacaciones de verano, después de la temporada…"></textarea>
           </div>
-          <div style="background:#f9fafb;padding:10px 12px;border-radius:8px;font-size:12px;color:var(--muted);">
+          <div id="asg-notas" hidden style="background:#f9fafb;padding:10px 14px;border-radius:14px;font-size:12px;color:var(--muted);line-height:1.5;">
+            Cargás las vacaciones directo en una vendedora — queda aprobada al toque, sin pasar por solicitud.<br>
             💡 Si la fecha de inicio ya pasó, queda como <strong>tomada</strong>. Si es futura, queda como <strong>aprobada</strong>. En ambos casos descuenta del saldo de la vendedora.
           </div>
         </div>
@@ -25757,7 +25798,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=96"></script>
+<script src="manuales.js?v=97"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
 <script src="liquidaciones.js?v=26"></script>
