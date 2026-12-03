@@ -16331,7 +16331,7 @@ async function listarExtras(fechaDesde, fechaHasta) {
   const cont = document.getElementById('extras-list');
   if (!cont) return;
   let q = sb.from('rrhh_horas_extras')
-    .select('*, empleado:rrhh_empleados(id, nombre_completo, local)')
+    .select('*, empleado:rrhh_empleados(id, nombre_completo, nombre, apellido, foto_url, local)')
     .gte('fecha', fechaDesde).lte('fecha', fechaHasta)
     .order('fecha', { ascending: false });
   const { data: extras, error } = await q;
@@ -16355,20 +16355,7 @@ async function listarExtras(fechaDesde, fechaHasta) {
   };
 
   cont.innerHTML = `
-    <!-- (18-nov-2026, JP) fichas como monedas, igual que Resumen mensual y Retiros: en la moneda el número corto, abajo el detalle -->
-    ${(() => {
-      const corto = (mm) => { mm = Math.round(mm || 0); if (mm < 60) return mm + 'm'; const h = Math.floor(mm / 60), m = mm % 60; return h + 'h' + (m ? String(m).padStart(2, '0') : ''); };
-      const ms = [
-        ['#0d9488', '⏰', corto(totalMin), 'Total extras del mes · ' + fmtMin(totalMin)],
-        ['#6366f1', '📝', extras.length, extras.length === 1 ? 'Carga en el mes' : 'Cargas en el mes'],
-        ['#16a34a', '💵', corto(totalPagadas), 'Pagadas · ' + fmtMin(totalPagadas)],
-        ['#d97706', '🏦', corto(totalMin - totalPagadas), 'A banco · ' + fmtMin(totalMin - totalPagadas)],
-      ];
-      return `<div class="dash-monedas" style="margin:4px 0 14px;">${ms.map(([c, ico, num, nom]) => `
-        <button type="button" class="dash-mon" style="--c:${c};cursor:default;" aria-label="${nom}" onmouseenter="dashGirar(this, true)" onmouseleave="dashGirar(this, false)">
-          <span class="bola">${_dashMonedaHtml(ico, num)}</span><span class="nom">${nom}</span>
-        </button>`).join('')}</div>`;
-    })()}
+    <!-- (3-dic-2026, JP) sin las monedas de totales (eran «medio irrelevantes»): solo la tabla, con la foto de cada una. NO volver a ponerlas. -->
     <div class="card" style="padding:0;overflow:hidden;margin-top:14px;">
       <table style="width:100%;border-collapse:collapse;font-size:13px;">
         <thead>
@@ -16395,7 +16382,12 @@ async function listarExtras(fechaDesde, fechaHasta) {
             return `
               <tr style="border-top:1px solid var(--border);">
                 <td style="padding:9px 14px;font-family:monospace;font-size:12px;">${e.fecha}</td>
-                <td style="padding:9px 14px;font-weight:600;">${escapeHtml(e.empleado?.nombre_completo || '—')}</td>
+                <td style="padding:7px 14px;font-weight:600;"><span style="display:inline-flex;align-items:center;gap:10px;">${(() => {
+                  const em = e.empleado || {};
+                  if (em.foto_url) return `<img src="${escapeHtml(em.foto_url)}" alt="" loading="lazy" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex:none;box-shadow:0 0 0 2px #fff, 0 0 0 3px var(--border);">`;
+                  const ini = initials(em.apellido, em.nombre) !== '?' ? initials(em.apellido, em.nombre) : (em.nombre_completo || '?').split(/[ ,]+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('');
+                  return `<span style="width:36px;height:36px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;background:#ede4f0;color:#6b3a73;font-size:12px;font-weight:700;">${escapeHtml(ini)}</span>`;
+                })()}<span>${escapeHtml(e.empleado?.nombre_completo || '—')}</span></span></td>
                 <td style="padding:9px 14px;"><span class="local-tag ${e.empleado?.local}">${LOCALES[e.empleado?.local]?.nombre || '—'}</span></td>
                 <td style="padding:9px 14px;"><span style="background:${t.bg};color:${t.color};padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;">${t.label}</span></td>
                 <td style="padding:9px 14px;text-align:right;font-weight:600;color:var(--success);">+${fmtMin(e.minutos)}</td>
@@ -25765,7 +25757,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=95"></script>
+<script src="manuales.js?v=96"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
 <script src="liquidaciones.js?v=26"></script>
