@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v575-redondeo-estudio';
+const CACHE_VERSION = 'rrhh-v576-db-sin-mono';
 const ASSETS = [
   './',
   './index.html',

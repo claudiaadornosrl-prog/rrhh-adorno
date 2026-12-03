@@ -370,6 +370,11 @@ const salaryWorkflow = (() => {
     // Factura un monto fijo mensual. Se le transfiere por banco. NO tiene
     // recibo CCT, NO va al LSD ARCA, NO va al F.931. El efectivo extra (si
     // corresponde) se carga manual desde el Liquidador.
+    // (3-dic-2026, JP) El 💎 Doble Blanco la recalculaba igual (el filtro de doble blanco está más abajo) y decía
+    // «3 recalculadas» con solo Contreras y Escasany: no es doble blanco → se saltea.
+    if (emp.monotributista && inputs.soloDobleBlanco) {
+      return { skipped: true, motivo: 'monotributista — no es doble blanco' };
+    }
     if (emp.monotributista) {
       // ─── MONOTRIBUTISTA (Andrea Adorno) ──────────────────────────────
       // Modelo correcto:
