@@ -842,8 +842,14 @@ textarea:focus { outline: none; border-color: var(--accent2); box-shadow: 0 0 0 
 
 /* (10-nov-2026, JP) Lupa de las cajas de búsqueda: ícono fijo a la izquierda, no en el placeholder (en algunos
    navegadores el placeholder quedaba dibujado arriba del texto escrito). El input que le sigue deja 28px a la izquierda. */
-.lupa { display: inline-block; width: 0; position: relative; left: 9px; top: 1px; z-index: 1; pointer-events: none; font-size: 12px; opacity: .65; line-height: 1; }
-input.con-lupa { padding-left: 28px !important; }
+/* (3-dic-2026, JP «quedó la imagen muy tirada contra el costado izquierdo») La lupa como <span> de ancho 0 dependía del
+   espacio (gap) de cada barra y quedaba pegada al borde de la pastilla; además la regla general de inputs (con muchos
+   :not, más específica) le pisaba el padding. Ahora el <span class="lupa"> se oculta y la lupa va DIBUJADA ADENTRO del
+   input (fondo SVG con el mismo 🔍) a 13px del borde; el texto arranca a 32px. El :not(#_l) sube la especificidad. */
+.lupa { display: none !important; }
+input.con-lupa:not(#_l), .lupa + input:not(#_l) { padding-left: 32px !important;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2716%27%20height%3D%2716%27%3E%3Ctext%20x%3D%270%27%20y%3D%2713%27%20font-size%3D%2712%27%20opacity%3D%27.7%27%3E%F0%9F%94%8D%3C%2Ftext%3E%3C%2Fsvg%3E") !important;
+  background-repeat: no-repeat !important; background-position: 13px 50% !important; background-size: 16px 16px !important; }
 
 /* (11-nov-2026, infra) Banner común (/hub/banner.css): los apartados (.nav-item) viven adentro de .ab-tabs; acá solo
    se neutraliza lo que el .nav-item del viejo menú lateral traía (ancho 100%, gap, letra) y se dibujan los íconos
