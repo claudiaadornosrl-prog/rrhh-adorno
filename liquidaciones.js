@@ -160,6 +160,7 @@ async function renderLiquidaciones() {
   if (local !== 'todos') qLiq = qLiq.eq('local', local);
   const { data: liqsRaw } = await qLiq;
   const liqsAll = liqsRaw || [];
+  if (typeof _cargarFotosEmp === 'function') await _cargarFotosEmp();   // (3-dic-2026, JP) foto al lado del nombre
   if (liqState.subTab === 'sueldo') liqAutoCargarAsistencias(liqsAll, local, periodo, isAdmin, isGerente);   // (2-dic-2026) en segundo plano
 
   // ── FILTROS LOCALES (no recargan de Supabase) ──────────────────────
@@ -786,7 +787,7 @@ async function renderLiquidaciones() {
                 const mono = l.empleado?.monotributista
                   ? ' <span style="background:#f3e8ff;color:#7c3aed;font-size:10px;padding:2px 6px;border-radius:4px;margin-left:4px;font-weight:600;" title="Monotributista — factura por banco, NO va al LSD">🟣 MT</span>'
                   : '';
-                return `<td style="padding:8px;text-align:left;font-weight:600;cursor:pointer;position:sticky;left:0;background:inherit;z-index:2;box-shadow:2px 0 4px -2px rgba(0,0,0,0.08);" onclick="liqHistoricoEmpleada(${l.empleado_id})" title="Ver últimos 12 meses">${c.escapeHtml(l.empleado?.apellido || '')} <span style="color:var(--muted);font-weight:400;">${c.escapeHtml((l.empleado?.nombre || '').split(' ')[0])}</span>${mono}</td>`;
+                return `<td style="padding:8px;text-align:left;font-weight:600;cursor:pointer;position:sticky;left:0;background:inherit;z-index:2;box-shadow:2px 0 4px -2px rgba(0,0,0,0.08);" onclick="liqHistoricoEmpleada(${l.empleado_id})" title="Ver últimos 12 meses">${typeof _avatarMini === 'function' ? `<span style="display:inline-flex;align-items:center;gap:8px;vertical-align:middle;">${_avatarMini(l.empleado_id, l.empleado?.nombre_completo, 28)}<span>` : ''}${c.escapeHtml(l.empleado?.apellido || '')} <span style="color:var(--muted);font-weight:400;">${c.escapeHtml((l.empleado?.nombre || '').split(' ')[0])}</span>${mono}${typeof _avatarMini === 'function' ? '</span></span>' : ''}</td>`;
               } },
             { id:'local',     label:'Local',      sortKey:'local', condition:c=>c.local==='todos', thOpts:{align:'text-align:left'},
               tdRender:(l,c)=>`<td style="padding:8px;text-align:left;font-size:11px;"><span class="emp-tag" style="background:#eef2ff;color:#4338ca;font-size:10px;">${c.escapeHtml(LOCALES[l.local]?.nombre || l.local)}</span></td>` },

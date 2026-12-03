@@ -3408,6 +3408,31 @@ function _empMonedaHtml(inner) {
     `<span class="cara" style="transform:rotateY(180deg) translateZ(${T / 2}px);">${inner}</span></span>`;
 }
 
+// (3-dic-2026, JP) Foto chica de la colaboradora al lado del nombre en las tablas (Sueldo, Banco, Vacaciones, Retiros,
+// Préstamos), como en Horas extras. _cargarFotosEmp trae una vez las fotos de todas (se renueva a los 5 min) y
+// _conFoto(id, nombreHtml) arma «foto + nombre»; si no tiene foto, las iniciales en un círculo lila.
+let _fotosEmp = null, _fotosEmpAt = 0;
+async function _cargarFotosEmp() {
+  if (_fotosEmp && Date.now() - _fotosEmpAt < 5 * 60 * 1000) return _fotosEmp;
+  try {
+    const { data } = await sb.from('rrhh_empleados').select('id, nombre, apellido, nombre_completo, foto_url');
+    _fotosEmp = {}; (data || []).forEach(e => { _fotosEmp[e.id] = e; }); _fotosEmpAt = Date.now();
+  } catch (e) { _fotosEmp = _fotosEmp || {}; }
+  return _fotosEmp;
+}
+function _avatarMini(empId, nombreCompleto, size = 32) {
+  const e = (_fotosEmp && _fotosEmp[empId]) || {};
+  const px = `width:${size}px;height:${size}px;border-radius:50%;flex:none;`;
+  if (e.foto_url) return `<img src="${escapeHtml(e.foto_url)}" alt="" loading="lazy" style="${px}object-fit:cover;box-shadow:0 0 0 2px #fff, 0 0 0 3px var(--border);">`;
+  const nc = e.nombre_completo || nombreCompleto || '';
+  let ini = (e.apellido || e.nombre) ? initials(e.apellido, e.nombre) : '?';
+  if (!ini || ini === '?') { const [ap, no] = nc.split(','); ini = ((no || '').trim()[0] || '') + ((ap || '').trim()[0] || '') || '?'; }
+  return `<span style="${px}display:inline-flex;align-items:center;justify-content:center;background:#ede4f0;color:#6b3a73;font-size:${Math.round(size * 0.34)}px;font-weight:700;">${escapeHtml(ini.toUpperCase())}</span>`;
+}
+function _conFoto(empId, nombreHtml, nombreCompleto, size = 32) {
+  return `<span style="display:inline-flex;align-items:center;gap:10px;vertical-align:middle;">${_avatarMini(empId, nombreCompleto, size)}<span>${nombreHtml}</span></span>`;
+}
+
 async function renderEmpleadosList() {
   const cont = document.getElementById('emp-list-container');
   cont.innerHTML = '<div class="spinner"></div>';
@@ -5140,6 +5165,8 @@ async function renderVacContent() {
   const isAdmin = session.rol === 'admin' || !!session.oficina;   // (12-nov-2026) oficina: ve como el admin, no modifica
   const localFiltro = isAdmin ? null : session.local_gerencia;
 
+  if (vacState.tab === 'pendientes' || vacState.tab === 'aprobadas') await _cargarFotosEmp();   // (3-dic-2026) fotos
+
   if (vacState.tab === 'pendientes') {
     let q = sb.from('rrhh_vacaciones_movimientos')
       .select(`*, empleado:rrhh_empleados(id, nombre_completo, local)`)
@@ -5165,14 +5192,14 @@ async function renderVacContent() {
         : `${fmtFecha(m.fecha_desde)} → ${fmtFecha(m.fecha_hasta)} · ${m.dias} días · solicitado por ${escapeHtml(m.solicitado_por||'—')}`;
       return `
       <li>
-        <div>
+        <div style="display:flex;gap:12px;align-items:flex-start;">${_avatarMini(m.empleado_id || m.empleado?.id, m.empleado?.nombre_completo, 40)}<div>
           <strong>${escapeHtml(m.empleado?.nombre_completo || '—')}</strong>
           <span class="emp-tag local-${m.empleado?.local||''}" style="margin-left:8px;">${LOCALES[m.empleado?.local]?.nombre||''}</span>
           ${tag}
           <div class="meta">${detalle}</div>
           ${m.observaciones ? `<div class="meta" style="margin-top:4px;font-style:italic;">"${escapeHtml(m.observaciones)}"</div>` : ''}
           ${solapHtml}
-        </div>
+        </div></div>
         <div style="display:flex;gap:6px;">
           <button class="btn small accent2" data-mov="${m.id}" data-action="aprobar">✓ Aprobar</button>
           <button class="btn small danger" data-mov="${m.id}" data-action="rechazar">✗ Rechazar</button>
@@ -5197,7 +5224,7 @@ async function renderVacContent() {
       ? '<div class="emp-empty">Sin vacaciones programadas próximas.</div>'
       : '<ul class="simple-list">' + lista.map(m => `
           <li>
-            <div style="flex:1;">
+            <div style="flex:1;display:flex;gap:12px;align-items:flex-start;">${_avatarMini(m.empleado_id || m.empleado?.id, m.empleado?.nombre_completo, 40)}<div style="flex:1;">
               <strong>${escapeHtml(m.empleado?.nombre_completo)}</strong>
               <span class="emp-tag local-${m.empleado?.local||''}" style="margin-left:8px;">${LOCALES[m.empleado?.local]?.nombre||''}</span>
               <div class="meta">${fmtFecha(m.fecha_desde)} → ${fmtFecha(m.fecha_hasta)} · ${m.dias} días</div>
@@ -5205,7 +5232,7 @@ async function renderVacContent() {
                 <button class="btn small accent2" onclick="generarNotificacionVacaciones(${m.id})">📄 Notificación</button>
                 <button class="btn small danger" onclick="anularVacacionAprobada(${m.id})">🗑 Anular</button>
               </div>
-            </div>
+            </div></div>
             <span class="emp-tag">${m.estado}</span>
           </li>
         `).join('') + '</ul>';
@@ -20468,6 +20495,7 @@ async function renderRetirosMercaderia() {
   // los pendientes sin colaboradora, por el local del retiro (igual que el permiso rrm_gerente_select de la base)
   if (localFiltro) qRet = qRet.or(`empleado_local.eq.${localFiltro},and(empleado_id.is.null,local.eq.${localFiltro})`);
   const { data: retiros } = await qRet;
+  await _cargarFotosEmp();   // (3-dic-2026) fotos en las tablas
 
   // Pendientes de asignación (de cualquier mes, no solo el actual)
   let qPend = sb.from('rrhh_retiros_mercaderia_view').select('*').eq('estado', 'pendiente_asignacion').order('fecha', { ascending: false });
@@ -20640,6 +20668,7 @@ async function renderRetirosMercaderia() {
         const empId = r.empleado_id;
         if (!porEmp[empId]) {
           porEmp[empId] = {
+            id: empId,
             nombre: escapeHtml(r.empleado_nombre_completo || '—'),
             local: r.empleado_local || r.local,
             cantidad: 0,
@@ -20667,7 +20696,7 @@ async function renderRetirosMercaderia() {
                 const pct = totalMes > 0 ? (e.total/totalMes*100) : 0;
                 const pctWidth = maxTotal > 0 ? (e.total/maxTotal*100) : 0;
                 return `<tr style="border-top:1px solid var(--border);">
-                  <td style="padding:8px;font-weight:500;">${e.nombre}</td>
+                  <td style="padding:8px;font-weight:500;">${e.id ? _conFoto(e.id, e.nombre) : e.nombre}</td>
                   ${isAdmin ? `<td style="padding:8px;font-size:12px;color:var(--muted);">${escapeHtml(e.local)}</td>` : ''}
                   <td style="padding:8px;text-align:right;font-family:monospace;">${e.cantidad}</td>
                   <td style="padding:8px;text-align:right;font-family:monospace;font-weight:600;">${fmt(e.total)}</td>
@@ -20717,7 +20746,7 @@ async function renderRetirosMercaderia() {
             return `<tr style="border-top:1px solid var(--border);">
               <td style="padding:8px;font-family:monospace;">${fmtFecha(r.fecha)}</td>
               <td style="padding:8px;">${origen}</td>
-              <td style="padding:8px;">${escapeHtml(r.empleado_nombre_completo||'—')}</td>
+              <td style="padding:6px 8px;">${r.empleado_id ? _conFoto(r.empleado_id, escapeHtml(r.empleado_nombre_completo||'—'), r.empleado_nombre_completo) : escapeHtml(r.empleado_nombre_completo||'—')}</td>
               ${isAdmin ? `<td style="padding:8px;font-size:12px;color:var(--muted);">${escapeHtml(r.local)}</td>` : ''}
               <td style="padding:8px;text-align:right;font-family:monospace;font-weight:600;">${fmt(r.importe)}</td>
               <td style="padding:8px;text-align:center;font-family:monospace;color:${colorCuotas};font-weight:600;cursor:${isAdmin?'pointer':'default'};" ${isAdmin?`onclick="retEditarCuotas(${r.id}, ${r.cuotas_total||1})"`:''} title="${isAdmin?'Click para editar cuotas':''}">${cuotasTxt}</td>
@@ -22590,6 +22619,7 @@ async function _validarTopesPrestamo(empleadoId, capital, cuotas, tasaPctAnual) 
 //  PRÉSTAMOS — vista solo lectura para encargada
 // ════════════════════════════════════════════════════════════
 async function renderPrestamosGerente() {
+  await _cargarFotosEmp();   // (3-dic-2026) fotos en las tablas (una sola consulta, queda guardada 5 min)
   const cont = document.getElementById('main');
   const local = session.empleadoData?.local;
   if (!local) {
@@ -22708,7 +22738,7 @@ async function renderPrestamosGerente() {
         <tbody>
           ${adelantos.map(a => `
             <tr style="border-top:1px solid var(--border);">
-              <td style="padding:10px 14px;font-weight:500;">${escapeHtml(a.empleado?.nombre_completo || '—')}</td>
+              <td style="padding:8px 14px;font-weight:500;">${_conFoto(a.empleado_id, escapeHtml(a.empleado?.nombre_completo || '—'), a.empleado?.nombre_completo)}</td>
               <td style="padding:10px 14px;text-align:right;font-family:monospace;font-weight:600;color:#0ea5e9;">${fmt(a.capital)}</td>
               <td style="padding:10px 14px;font-size:12px;color:var(--muted);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(a.notas||'')}">${escapeHtml(a.notas || 'Adelanto')}</td>
               <td style="padding:10px 14px;font-size:12px;">${fmtMes(a.mes_primer_descuento?.slice(0,7))}</td>
@@ -22852,7 +22882,7 @@ async function renderPrestamosGerente() {
               const otorgado = p.otorgado_at ? new Date(p.otorgado_at).toLocaleDateString('es-AR') : '—';
               const totalPrestamo = Number(p.capital || 0) + Number(m.intTotal || 0);
               return `<tr style="border-top:1px solid var(--border);">
-                <td style="padding:10px 14px;font-weight:500;">${escapeHtml(p.empleado?.nombre_completo || '—')}</td>
+                <td style="padding:8px 14px;font-weight:500;">${_conFoto(p.empleado_id, escapeHtml(p.empleado?.nombre_completo || '—'), p.empleado?.nombre_completo)}</td>
                 <td style="padding:10px 14px;text-align:right;font-family:monospace;font-weight:600;" title="Capital ${fmt(p.capital)} + intereses ${fmt(m.intTotal||0)}">${fmt(totalPrestamo)}</td>
                 <td style="padding:10px 14px;text-align:right;font-family:monospace;">${fmt(p.capital)}</td>
                 <td style="padding:10px 14px;text-align:right;font-family:monospace;">${fmt(p.cuota_monto)}</td>
@@ -22943,6 +22973,7 @@ function verCuotasPrestamoGerente(prestamoId) {
 // Ve los préstamos activos de todas las colaboradoras: cuánto se prestó,
 // cuánto se descontó y cuánto falta. Sin botones de gestión.
 async function renderPrestamosLectura() {
+  await _cargarFotosEmp();   // (3-dic-2026) fotos en las tablas (una sola consulta, queda guardada 5 min)
   const cont = document.getElementById('main');
   cont.innerHTML = '<div class="card"><div class="card-body">Cargando préstamos…</div></div>';
 
@@ -22977,7 +23008,7 @@ async function renderPrestamosLectura() {
     const emp = p.empleado ? `${p.empleado.apellido}, ${p.empleado.nombre}` : '—';
     const pct = cs.length ? Math.round(pagadas.length / cs.length * 100) : 0;
     return `<tr>
-      <td><b>${emp}</b><br><span style="font-size:11.5px;color:var(--muted)">${p.empleado?.local || ''}</span></td>
+      <td>${_conFoto(p.empleado_id, `<b>${emp}</b><br><span style="font-size:11.5px;color:var(--muted)">${p.empleado?.local || ''}</span>`, emp)}</td>
       <td style="text-align:right">${$(p.capital)}</td>
       <td style="text-align:right">${$(p.cuota_monto)}</td>
       <td style="text-align:center">${pagadas.length} / ${cs.length || p.cuotas_totales}
@@ -23007,6 +23038,7 @@ async function renderPrestamosLectura() {
 }
 
 async function renderPrestamos() {
+  await _cargarFotosEmp();   // (3-dic-2026) fotos en las tablas (una sola consulta, queda guardada 5 min)
   const cont = document.getElementById('main');
   if (session.rol === 'gerente') {
     return renderPrestamosGerente();
@@ -23301,7 +23333,7 @@ async function renderPrestamos() {
             const cftAnual = (Math.pow(1 + Number(p.tasa_mensual||0), 12) - 1) * 100;
             const _searchKey = ((p.empleado?.apellido||'') + ' ' + (p.empleado?.nombre||'')).toLowerCase();
             return `<tr data-search="${escapeHtml(_searchKey)}" style="border-top:1px solid var(--border);">
-              <td style="padding:8px;font-weight:600;">${escapeHtml((p.empleado?.apellido||'') + ', ' + (p.empleado?.nombre||''))}</td>
+              <td style="padding:6px 8px;font-weight:600;">${_conFoto(p.empleado_id, escapeHtml((p.empleado?.apellido||'') + ', ' + (p.empleado?.nombre||'')))}</td>
               <td style="padding:8px;font-size:12px;color:var(--muted);">${escapeHtml(p.empleado?.local||'')}</td>
               <td style="padding:8px;font-family:monospace;font-size:12px;">${fmtFecha(p.fecha_otorgamiento)}</td>
               <td style="padding:8px;text-align:right;font-family:monospace;">${fmt(p.capital)}</td>
@@ -23361,7 +23393,7 @@ async function renderPrestamos() {
                 return new Date(y, m-1, 1).toLocaleDateString('es-AR', {month:'short', year:'numeric'});
               })() : '—';
               return `<tr style="border-top:1px solid var(--border);">
-                <td style="padding:10px 14px;font-weight:500;">${escapeHtml(a.empleado?.nombre_completo || '—')}</td>
+                <td style="padding:8px 14px;font-weight:500;">${_conFoto(a.empleado_id, escapeHtml(a.empleado?.nombre_completo || '—'), a.empleado?.nombre_completo)}</td>
                 <td style="padding:10px 14px;font-size:12px;color:var(--muted);">${escapeHtml(a.empleado?.local || '—')}</td>
                 <td style="padding:10px 14px;text-align:right;font-family:monospace;font-weight:600;color:#0ea5e9;">${fmt(a.capital)}</td>
                 <td style="padding:10px 14px;font-size:12px;color:var(--muted);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(a.notas||'')}">${escapeHtml(a.notas || 'Adelanto')}</td>
@@ -25798,10 +25830,10 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=97"></script>
+<script src="manuales.js?v=98"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
-<script src="liquidaciones.js?v=26"></script>
+<script src="liquidaciones.js?v=27"></script>
 <script>
 // ⇪ Aviso de Bloq Mayús en campos de contraseña (agregado 14-ago-2026)
 (function () {
