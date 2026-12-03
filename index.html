@@ -16846,10 +16846,11 @@ function bancoFiltrarPorNombre(texto) {
   bancoState.busqueda = texto || '';
   const q = bancoState.busqueda.trim().toLowerCase();
   let visibles = 0;
-  document.querySelectorAll('#banco-list tr[data-nombre]').forEach(tr => {
-    const ok = !q || tr.dataset.nombre.includes(q);
-    tr.style.display = ok ? '' : 'none';
-    if (ok) visibles++;
+  // (3-dic-2026) también las fichas; cuenta solo las fichas para no contar doble
+  document.querySelectorAll('#banco-list [data-nombre]').forEach(el => {
+    const ok = !q || el.dataset.nombre.includes(q);
+    el.style.display = ok ? '' : 'none';
+    if (ok && el.classList.contains('rs-ficha')) visibles++;
   });
   const vacio = document.getElementById('banco-sin-resultados');
   if (vacio) vacio.style.display = visibles ? 'none' : '';
@@ -16890,8 +16891,61 @@ async function renderBancoAdmin(cont) {
 
   saldos.sort((a,b) => (b.saldo_minutos||0) - (a.saldo_minutos||0));
 
+  // (3-dic-2026, JP) Fichas con la moneda, como el Resumen mensual: foto, nombre, saldo y lo que se movió este mes.
+  // Tocar la ficha abre la ventana de movimientos (abrirDetalleBanco) delante.
+  const idsB = saldos.map(s => s.empleado_id).filter(Boolean);
+  const hoyB = new Date();
+  const iniMesB = `${hoyB.getFullYear()}-${String(hoyB.getMonth() + 1).padStart(2, '0')}-01`;
+  const [{ data: empsB }, { data: movsMesB }] = idsB.length ? await Promise.all([
+    sb.from('rrhh_empleados').select('id, nombre, apellido, foto_url').in('id', idsB),
+    sb.from('rrhh_banco_minutos').select('empleado_id, minutos').in('empleado_id', idsB).gte('fecha', iniMesB),
+  ]) : [{ data: [] }, { data: [] }];
+  const fotoB = {}; (empsB || []).forEach(e => { fotoB[e.id] = e; });
+  const mesB = {}; (movsMesB || []).forEach(m => { mesB[m.empleado_id] = (mesB[m.empleado_id] || 0) + (Number(m.minutos) || 0); });
+  const hm = m => { const a = Math.abs(Math.round(Number(m) || 0)); return `${m < 0 ? '−' : m > 0 ? '+' : ''}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`; };
+  const mesNomB = hoyB.toLocaleDateString('es-AR', { month: 'long' });
+  const fichasB = saldos.map(s => {
+    const sm = s.saldo_minutos || 0, e = fotoB[s.empleado_id] || {};
+    const dias = Math.floor(Math.abs(sm) / 480);
+    const [cbg, ccol, clab, monC] = sm > 0 ? ['#d1faf1', '#0d9488', '✓ A favor', '#0d9488']
+      : sm < 0 ? ['#fee2e2', '#b91c1c', '✗ Debe', '#dc2626'] : ['#f3f4f6', '#6b7280', 'En cero', '#9ca3af'];
+    const ini = initials(e.apellido, e.nombre) !== '?' ? initials(e.apellido, e.nombre)
+      : (s.nombre_completo || '?').split(/[ ,]+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('');
+    const inner = e.foto_url ? `<img src="${escapeHtml(e.foto_url)}" alt="">` : `<span class="ini">${escapeHtml(ini)}</span>`;
+    const nomCorto = (() => { const [ap, no] = (s.nombre_completo || '').split(','); return no ? `${no.trim().split(' ')[0]} ${ap.trim().split(' ')[0]}` : (s.nombre_completo || ''); })();
+    const enMes = mesB[s.empleado_id] || 0;
+    return `<button type="button" class="rs-ficha" data-emp="${s.empleado_id}" data-nombre="${escapeHtml(String(s.nombre_completo || '').toLowerCase())}" onclick="abrirDetalleBanco(${s.empleado_id})" title="${escapeHtml(s.nombre_completo)} · ${sm} min · tocá para ver los movimientos">
+      <div class="emp-avatar emp-coin" style="--c:${monC};">${_empMonedaHtml(inner)}</div>
+      <span class="nom">${escapeHtml(nomCorto)}</span>
+      ${!localFiltro ? `<span class="local-tag ${s.local}">${LOCALES[s.local]?.nombre || ''}</span>` : ''}
+      <span class="pre" style="background:${cbg};color:${ccol};">${clab}${dias ? ` · ≈ ${dias} día${dias !== 1 ? 's' : ''}` : ''}</span>
+      <span class="ban"><small>Saldo</small><strong style="color:${sm > 0 ? 'var(--success)' : sm < 0 ? 'var(--danger)' : 'var(--muted)'};">${hm(sm)}</strong><small style="text-transform:none;letter-spacing:0;">${escapeHtml(mesNomB)}: ${enMes ? hm(enMes) : 'sin movimientos'}</small></span>
+    </button>`;
+  }).join('');
+
   document.getElementById('banco-list').innerHTML = `
-    <div class="card" style="padding:0;overflow:hidden;">
+    <style>
+      .rs-fichas { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px; margin-top:16px; }
+      .rs-ficha { min-width:0; display:flex; flex-direction:column; align-items:center; gap:8px; padding:18px 12px 16px; background:var(--card, #fff);
+        border:1px solid var(--border); border-radius:22px; cursor:pointer; text-align:center; font:inherit; color:var(--text);
+        perspective:420px; transition:box-shadow .15s, transform .15s, border-color .15s; }
+      .rs-ficha:hover { border-color:var(--accent2); box-shadow:0 6px 18px rgba(0,0,0,.08); transform:translateY(-2px); }
+      .rs-ficha .emp-avatar { width:92px; height:92px; font-size:26px; }
+      .rs-ficha .emp-coin .cara .ini { font-size:26px; }
+      .rs-ficha .nom { font-weight:700; font-size:14px; line-height:1.2; min-height:34px; display:flex; align-items:center; }
+      .rs-ficha .pre { padding:3px 10px; border-radius:99px; font-weight:700; font-size:12px; max-width:100%; }
+      .rs-ficha .ban { display:flex; flex-direction:column; align-items:center; gap:1px; background:#f8f7fa; border-radius:14px; padding:6px 14px; width:100%; max-width:170px; }
+      .rs-ficha .ban small { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+      .rs-ficha .ban strong { font-size:20px; font-variant-numeric:tabular-nums; }
+      @media (hover: hover) and (prefers-reduced-motion: no-preference) { .rs-ficha:hover .emp-coin .moneda { animation: emp-giro 1.4s linear infinite; } }
+      @media (max-width: 520px) { .rs-fichas { grid-template-columns:repeat(2, 1fr); gap:10px; } .rs-ficha .emp-avatar { width:72px; height:72px; } }
+    </style>
+    <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+      <button type="button" class="btn small" onclick="(function(b){const w=document.getElementById('banco-tabla-wrap');const f=document.getElementById('banco-fichas');const t=w.style.display==='none';w.style.display=t?'':'none';f.style.display=t?'none':'';b.textContent=t?'🪙 Ver fichas':'📋 Ver tabla';})(this)">📋 Ver tabla</button>
+    </div>
+    <div class="rs-fichas" id="banco-fichas">${fichasB}</div>
+    <div id="banco-tabla-wrap" style="display:none;">
+    <div class="card" style="padding:0;overflow:hidden;margin-top:16px;">
       <table style="width:100%;border-collapse:collapse;font-size:13px;">
         <thead>
           <tr style="background:#f9fafb;text-align:left;">
@@ -16917,8 +16971,9 @@ async function renderBancoAdmin(cont) {
           }).join('')}
         </tbody>
       </table>
-      <div id="banco-sin-resultados" style="display:none;text-align:center;color:var(--muted);padding:18px;">Ninguna colaboradora coincide con la búsqueda.</div>
     </div>
+    </div>
+    <div id="banco-sin-resultados" style="display:none;text-align:center;color:var(--muted);padding:18px;">Ninguna colaboradora coincide con la búsqueda.</div>
   `;
   if (bancoState.busqueda) bancoFiltrarPorNombre(bancoState.busqueda);
 }
@@ -16933,6 +16988,9 @@ async function abrirDetalleBanco(empleadoId) {
     return (mm<0?'-':'+') + Math.abs(mm) + ' min';
   };
   const puedeEditar = session.rol === 'admin' || (session.rol === 'gerente' && session.local_gerencia === emp.local);
+  document.getElementById('banco-detalle-modal')?.remove();   // (3-dic-2026) una sola ventana a la vez
+  const _sB = saldo?.saldo_minutos || 0, _aB = Math.abs(_sB);
+  const saldoHm = `${_sB < 0 ? '−' : _sB > 0 ? '+' : ''}${Math.floor(_aB / 60)}:${String(_aB % 60).padStart(2, '0')} h`;
 
   const html = `
     <div class="modal-bg" id="banco-detalle-modal" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">
@@ -16947,9 +17005,11 @@ async function abrirDetalleBanco(empleadoId) {
         <div style="background:${(saldo?.saldo_minutos||0)>=0?'#d1faf1':'#fee2e2'};padding:16px;border-radius:10px;margin-bottom:16px;text-align:center;">
           <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;">Saldo actual</div>
           <div style="font-size:32px;font-weight:700;font-family:monospace;color:${(saldo?.saldo_minutos||0)>=0?'#0d9488':'#b91c1c'};">${(saldo?.saldo_minutos||0)} min</div>
+          <div style="font-size:13px;color:var(--muted);">${saldoHm}</div>
         </div>
         <div style="font-size:13px;font-weight:600;margin-bottom:8px;">Últimos 200 movimientos</div>
         ${(!movs||movs.length===0)?`<div style="text-align:center;color:var(--muted);padding:20px;">Sin movimientos.</div>`:`
+        <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
         <table style="width:100%;border-collapse:collapse;font-size:12px;">
           <thead>
             <tr style="background:#f9fafb;text-align:left;">
@@ -16976,7 +17036,7 @@ async function abrirDetalleBanco(empleadoId) {
               </tr>`;
             }).join('')}
           </tbody>
-        </table>`}
+        </table></div>`}
       </div>
     </div>
   `;
@@ -25705,7 +25765,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=94"></script>
+<script src="manuales.js?v=95"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
 <script src="liquidaciones.js?v=26"></script>

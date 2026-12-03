@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v577-orden-pasos';
+const CACHE_VERSION = 'rrhh-v578-banco-fichas';
 const ASSETS = [
   './',
   './index.html',
