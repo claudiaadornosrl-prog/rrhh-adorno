@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v576-db-sin-mono';
+const CACHE_VERSION = 'rrhh-v577-orden-pasos';
 const ASSETS = [
   './',
   './index.html',

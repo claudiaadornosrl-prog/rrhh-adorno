@@ -635,9 +635,9 @@ async function renderLiquidaciones() {
           ${(isAdmin || isGerente) ? `<button type="button" class="liq-tb cerrar" data-tip="Cerrar mes de sueldos${isGerente ? ' de ' + local : ''}" aria-label="Cerrar mes" onclick="liqCerrarMes('${local}','${periodo}')">🔒</button>` : ''}   <!-- (3-nov-2026, JP) también las encargadas, para su local -->
         ` : `
           <span class="liq-banco-acc">
-          ${isAdmin ? `<button type="button" class="liq-tb prof" data-tip="Proforma · liquidación provisoria para el banco" aria-label="Proforma" onclick="liqGenerarProforma('${local}','${periodo}')">📋</button>` : ''}
-          ${isAdmin ? `<button type="button" class="liq-tb def" data-tip="Definitivo · recibos finales con la escala vigente" aria-label="Definitivo" onclick="liqGenerarDefinitivo('${local}','${periodo}')">✅</button>` : ''}
-          ${isAdmin ? `<button type="button" class="liq-tb dob" data-tip="Doble blanco · Contreras y Escasany (ítem 0018)" aria-label="Doble blanco" onclick="liqGenerarDobleBlanco('${local}','${periodo}')">💎</button>` : ''}
+          ${isAdmin ? `<button type="button" class="liq-tb prof" data-tip="1 · Proforma · liquidación provisoria para el banco" aria-label="Proforma" onclick="liqGenerarProforma('${local}','${periodo}')">📋</button>` : ''}
+          ${isAdmin ? `<button type="button" class="liq-tb dob" data-tip="2 · Doble blanco · Contreras y Escasany (ítem 0018) · después de la proforma" aria-label="Doble blanco" onclick="liqGenerarDobleBlanco('${local}','${periodo}')">💎</button>` : ''}
+          ${isAdmin ? `<button type="button" class="liq-tb def" data-tip="3 · Definitivo · recibos finales · después de proforma y doble blanco" aria-label="Definitivo" onclick="liqGenerarDefinitivo('${local}','${periodo}')">✅</button>` : ''}
           ${(isAdmin || isGerente || bancoOk) ? `<button type="button" class="liq-tb" data-tip="Imprimir recibos · PDF con todos los recibos del mes" aria-label="Imprimir recibos" onclick="descargarTodosRecibosCombinados('${local}','${periodo}')">🖨️</button>` : ''}
           ${(isAdmin || bancoOk) ? `
             <div class="liq-export-dd" style="position:relative;display:inline-block;">
@@ -663,9 +663,9 @@ async function renderLiquidaciones() {
             <button type="button" class="liq-tb" aria-label="Más acciones" onclick="liqToggleKebabMenu(this, event)">⋮</button>
             <div id="liq-kebab-menu" style="display:none;position:absolute;top:calc(100% + 4px);right:0;background:white;border:1px solid var(--border);border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,0.12);min-width:230px;z-index:40;overflow:hidden;">
               ${[
-                isAdmin ? ['📋', 'Proforma', `liqGenerarProforma('${local}','${periodo}')`] : null,
-                isAdmin ? ['✅', 'Definitivo', `liqGenerarDefinitivo('${local}','${periodo}')`] : null,
-                isAdmin ? ['💎', 'Doble blanco', `liqGenerarDobleBlanco('${local}','${periodo}')`] : null,
+                isAdmin ? ['📋', '1 · Proforma', `liqGenerarProforma('${local}','${periodo}')`] : null,
+                isAdmin ? ['💎', '2 · Doble blanco', `liqGenerarDobleBlanco('${local}','${periodo}')`] : null,
+                isAdmin ? ['✅', '3 · Definitivo', `liqGenerarDefinitivo('${local}','${periodo}')`] : null,
                 (isAdmin || isGerente || bancoOk) ? ['🖨️', 'Imprimir recibos', `descargarTodosRecibosCombinados('${local}','${periodo}')`] : null,
                 (isAdmin || bancoOk) ? ['📤', 'Exportar Galicia (.xlsx)', `exportarGaliciaXLSX('${local}','${periodo}')`] : null,
                 (isAdmin || bancoOk) ? ['📄', 'Exportar LSD ARCA (.txt)', `generarLSDTxtAuto('${periodo}','${local}')`] : null,
