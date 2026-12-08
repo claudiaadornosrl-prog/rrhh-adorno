@@ -9582,6 +9582,39 @@ async function _prestamoActivoDe(empleadoId) {
   } catch (_) { return null; }
 }
 
+// (8-dic-2026, JP) Desglose de una refinanciación: capital que adeuda + capital que se suma = nuevo capital total.
+// o.idAdicional / o.idTotal: ids para actualizarlo en vivo; o.titulo y o.pie son opcionales.
+function _refiDesgloseHtml(saldo, adicional, o = {}) {
+  const f = (n) => '$' + Math.round(Number(n || 0)).toLocaleString('es-AR');
+  const caja = (tit, val, id, oscuro) => `<div style="flex:1;min-width:128px;border-radius:999px;padding:7px 18px;${oscuro ? 'background:#0c4a6e;color:#fff;' : 'background:#fff;color:#0c4a6e;'}">
+      <div style="font-size:11px;font-weight:600;white-space:nowrap;">${tit}</div>
+      <div ${id ? `id="${id}"` : ''} style="font-size:16px;font-weight:700;white-space:nowrap;">${val}</div></div>`;
+  const signo = (s) => `<div style="align-self:center;font-weight:700;font-size:18px;color:#0c4a6e;">${s}</div>`;
+  return `<div style="background:#e0f2fe;border-radius:18px;padding:10px 12px;margin:0 0 12px;text-align:left;">
+    ${o.titulo ? `<div style="font-size:12.5px;font-weight:700;color:#0c4a6e;margin:0 6px 8px;">${o.titulo}</div>` : ''}
+    <div style="display:flex;gap:8px;align-items:stretch;flex-wrap:wrap;">
+      ${caja('Capital que adeuda', f(saldo))}${signo('+')}${caja('Capital que se suma', f(adicional), o.idAdicional)}${signo('=')}${caja('Nuevo capital total', f(Number(saldo || 0) + Number(adicional || 0)), o.idTotal, true)}
+    </div>${o.pie || ''}</div>`;
+}
+// Lo muestra arriba del formulario de la propuesta (admin) y avisa si el capital cargado deja de coincidir con la suma.
+function _prRefiMostrar(prestamoId, saldo, adicional) {
+  const d = document.getElementById('pr-refi-desglose'); if (!d) return;
+  const total = Number(saldo || 0) + Number(adicional || 0);
+  d.innerHTML = _refiDesgloseHtml(saldo, adicional, {
+    titulo: `💸 Refinanciación del préstamo #${prestamoId}`,
+    pie: '<div id="pr-refi-aviso" style="display:none;margin:8px 6px 0;font-size:12px;font-weight:600;color:#b45309;"></div>',
+  });
+  const cap = document.getElementById('pr-capital'), av = document.getElementById('pr-refi-aviso');
+  if (!cap || !av) return;
+  const chequear = () => {
+    const v = parseMoneyInput(cap) || 0, dif = Math.abs(v - total) > 1;
+    av.style.display = dif ? '' : 'none';
+    if (dif) av.textContent = `⚠ El capital cargado ($${Math.round(v).toLocaleString('es-AR')}) no coincide con lo que adeuda + lo que se suma ($${Math.round(total).toLocaleString('es-AR')}).`;
+  };
+  cap.addEventListener('input', chequear);
+  setTimeout(chequear, 200);   // el capital se precarga un instante después de abrir la ventana
+}
+
 async function abrirPedirPrestamo() {
   // (8-dic-2026, JP) con un préstamo activo no se pide otro aparte: va como refinanciación (saldo + lo nuevo)
   const _act = await _prestamoActivoDe(session.empleado_id);
@@ -9800,9 +9833,9 @@ function abrirRefinanciarPrestamo(prestamoId, saldoActual) {
   const html = `
     <h3 style="margin:0 0 6px;">💸 Pedir más plata sobre mi préstamo</h3>
     <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">
-      Ya tenés un préstamo activo, con un saldo de <strong>${fmt(saldoActual)}</strong>.<br>
-      Lo que pidas <strong>se suma a ese saldo</strong> y queda un solo préstamo, con un plan de cuotas nuevo que te propone el admin.
+      Ya tenés un préstamo activo. Lo que pidas <strong>se suma a lo que adeudás</strong> y queda un solo préstamo, con un plan de cuotas nuevo que te propone el admin.
     </div>
+    ${_refiDesgloseHtml(saldoActual, 0, { idAdicional: 'refi-d-adic', idTotal: 'refi-d-total' })}
     <input type="hidden" id="refi-prestamo-id" value="${prestamoId}">
     <div class="form-grid">
       <div class="form-row full">
@@ -9823,8 +9856,18 @@ function abrirRefinanciarPrestamo(prestamoId, saldoActual) {
       <button class="btn primary" onclick="enviarSolicitudRefinanciacion(${prestamoId})">📩 Enviar solicitud</button>
     </div>
   `;
-  openModal(html, '520px');
-  setTimeout(() => wireAllMoneyInputs(document.getElementById('global-modal')), 0);
+  openModal(html, '560px');
+  setTimeout(() => {
+    wireAllMoneyInputs(document.getElementById('global-modal'));
+    // (8-dic-2026, JP) el desglose se actualiza mientras escribe
+    const cap = document.getElementById('refi-capital');
+    const act = () => {
+      const v = parseMoneyInput(cap) || 0, f = (n) => '$' + Math.round(n).toLocaleString('es-AR');
+      const a = document.getElementById('refi-d-adic'), t = document.getElementById('refi-d-total');
+      if (a) a.textContent = f(v); if (t) t.textContent = f(Number(saldoActual || 0) + v);
+    };
+    if (cap) { cap.addEventListener('input', act); cap.addEventListener('change', act); }
+  }, 0);
 }
 
 async function enviarSolicitudRefinanciacion(prestamoId) {
@@ -23160,6 +23203,10 @@ async function renderPrestamos() {
       .select('id, capital, cuota_monto, cuotas_totales')
       .in('id', presIdsSol);
     (presList || []).forEach(p => { presMap[p.id] = p; });
+    // (8-dic-2026, JP) lo que adeuda cada uno (capital de las cuotas pendientes), para el desglose de la refinanciación
+    const { data: csSol } = await sb.from('rrhh_prestamo_cuota')
+      .select('prestamo_id, monto_capital').in('prestamo_id', presIdsSol).eq('estado', 'pendiente');
+    (csSol || []).forEach(c => { const p = presMap[c.prestamo_id]; if (p) p.saldo = (p.saldo || 0) + Number(c.monto_capital || 0); });
   }
   const solicitudes = (solicitudesRaw || []).map(s => ({
     ...s,
@@ -23291,6 +23338,7 @@ async function renderPrestamos() {
                   Préstamo #${s.prestamo_id} (capital original ${fmt2(pres?.capital)}, cuota ${fmt2(pres?.cuota_monto)})<br>
                   Pide <strong>${fmt2(s.capital_adicional)}</strong> adicionales · en <strong>${s.cuotas_solicitadas}</strong> cuotas total
                 </div>
+                ${pres && pres.saldo != null ? `<div style="margin-top:8px;max-width:560px;">${_refiDesgloseHtml(pres.saldo, s.capital_adicional)}</div>` : ''}
                 ${s.motivo ? `<div style="font-size:12px;color:var(--muted);margin-top:4px;font-style:italic;">"${escapeHtml(s.motivo)}"</div>` : ''}
                 <div style="font-size:11px;color:var(--muted);margin-top:6px;">Enviada: ${new Date(s.solicitado_at).toLocaleString('es-AR')}</div>
               </div>
@@ -23646,6 +23694,7 @@ async function prestamoRefinanciarAdminContinuar(prestamoId, saldoCapital) {
       cuotasPrecargado: cuotas,
       motivoPrecargado: 'Refinanciación de préstamo #' + prestamoId + (motivo ? ' — ' + motivo : ''),
     });
+    _prRefiMostrar(prestamoId, saldoCapital, cap);   // (8-dic-2026, JP) desglose arriba del formulario
   } catch (e) {
     toast('Error: ' + (e.message || String(e)), 'error');
   }
@@ -23671,6 +23720,7 @@ async function prestamoAbrirNuevo(prefill = {}) {
       </div>
       <div class="form-row"><label>Fecha otorgamiento</label><input type="date" id="pr-fecha" value="${hoy}"></div>
     </div>
+    <div id="pr-refi-desglose"></div><!-- (8-dic-2026, JP) en una refinanciación: adeuda + se suma = total -->
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;margin-bottom:10px;">
       <div class="form-row"><label>Capital</label><input type="text" inputmode="numeric" id="pr-capital" data-money placeholder="$300.000"></div>
       <div class="form-row"><label>CFT anual %</label><input type="number" id="pr-tasa" placeholder="60" min="0" max="500" step="0.1"></div>
@@ -24975,6 +25025,8 @@ async function abrirCrearPropuestaRefinanciacion(solicitudId) {
   document.getElementById('pr-cuotas').value = s.cuotas_solicitadas || 12;
   document.getElementById('pr-notas').value = `Refinanciación del préstamo #${s.prestamo_id} (saldo $${Math.round(saldoViejo).toLocaleString('es-AR')} + nuevo $${Number(s.capital_adicional).toLocaleString('es-AR')})`;
 
+  _prRefiMostrar(s.prestamo_id, saldoViejo, Number(s.capital_adicional || 0));   // (8-dic-2026, JP) desglose arriba del formulario
+
   // Marcar que estamos creando refi (para que prestamoCrear lo vincule)
   window._prestamoRefiSolicitudId = solicitudId;
 
@@ -25922,7 +25974,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=103"></script>
+<script src="manuales.js?v=104"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
 <script src="liquidaciones.js?v=27"></script>

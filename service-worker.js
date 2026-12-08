@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v587-prestamo-siempre-refi';
+const CACHE_VERSION = 'rrhh-v588-refi-desglose';
 const ASSETS = [
   './',
   './index.html',
