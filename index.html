@@ -8236,7 +8236,7 @@ window.ADORNO_ACCIONES = (window.ADORNO_ACCIONES || []).concat([
 },
 {
   nombre: 'pedir_prestamo',
-  descripcion: 'Prepara el pedido de préstamo de la PROPIA persona: capital en pesos, opciones de cantidad de cuotas (1 a 12, puede dar varias) y motivo. Queda pendiente para el admin cuando toca Enviar.',
+  descripcion: 'Prepara el pedido de préstamo de la PROPIA persona: capital en pesos, opciones de cantidad de cuotas (1 a 12, puede dar varias) y motivo. Si ya tiene un préstamo activo no se arma otro aparte: lo pedido se suma al saldo de ese préstamo (refinanciación) y las cuotas son para pagar todo. Queda pendiente para el admin cuando toca Enviar.',
   parametros: { type: 'object', properties: {
       capital: { type: 'integer', description: 'Monto en pesos, sin puntos (300000)' },
       cuotas: { type: 'array', items: { type: 'integer' }, description: 'Cantidades de cuotas que propone, por ejemplo [3] o [3, 6]' },
@@ -8246,6 +8246,20 @@ window.ADORNO_ACCIONES = (window.ADORNO_ACCIONES || []).concat([
     const cap = parseInt(p.capital, 10); if (!(cap > 0)) return { ok: false, error: '¿cuánto querés pedir?' };
     const cuotas = [...new Set((Array.isArray(p.cuotas) ? p.cuotas : [p.cuotas]).map((n) => parseInt(n, 10)).filter((n) => n >= 1 && n <= 12))].slice(0, 6);
     if (!cuotas.length) return { ok: false, error: '¿en cuántas cuotas? (de 1 a 12)' };
+    // (8-dic-2026, JP) con un préstamo activo no se pide otro aparte: se prepara como refinanciación (saldo + lo nuevo)
+    const _act = await _prestamoActivoDe(session.empleado_id);
+    if (_act) {
+      if (!document.getElementById('refi-capital')) abrirRefinanciarPrestamo(_act.id, _act.saldo);
+      if (!(await _clodiEsperar('refi-capital'))) return { ok: false, error: 'no pude abrir el pedido de préstamo' };
+      await new Promise((r) => setTimeout(r, 150));
+      const g = (id) => document.getElementById(id);
+      const nCuotas = Math.max(...cuotas);
+      g('refi-capital').value = String(cap); g('refi-capital').dispatchEvent(new Event('input'));
+      g('refi-cuotas').value = nCuotas;
+      if (p.motivo) g('refi-motivo').value = String(p.motivo).slice(0, 200);
+      _clodiResaltar(/enviarSolicitudRefinanciacion\(/);
+      return { ok: true, resumen: `tu pedido de ${_clodiPesos(cap)}, que se suma a tu préstamo activo (saldo ${_clodiPesos(_act.saldo)}) para pagar todo en ${nCuotas} cuotas` + (p.motivo ? ` · "${p.motivo}"` : '') };
+    }
     if (!document.getElementById('presnuevo-capital')) await abrirPedirPrestamo();
     if (!(await _clodiEsperar('presnuevo-capital'))) return { ok: false, error: 'no pude abrir el pedido de préstamo' };
     await new Promise((r) => setTimeout(r, 150));
@@ -8259,7 +8273,11 @@ window.ADORNO_ACCIONES = (window.ADORNO_ACCIONES || []).concat([
     return { ok: true, resumen: `tu pedido de préstamo de ${_clodiPesos(cap)} en ${cuotas.join(' o ')} cuotas` + (p.motivo ? ` · "${p.motivo}"` : '') };
   },
   async confirmar(p) {
-    if (!document.getElementById('presnuevo-capital')) { const r = await this.preparar(p); if (!r.ok) return r; }
+    if (!document.getElementById('presnuevo-capital') && !document.getElementById('refi-capital')) { const r = await this.preparar(p); if (!r.ok) return r; }
+    if (document.getElementById('refi-capital')) {   // (8-dic-2026) con préstamo activo va como refinanciación
+      await enviarSolicitudRefinanciacion(Number(document.getElementById('refi-prestamo-id')?.value));
+      return _clodiCerrado('refi-capital') ? { ok: true, mensaje: 'Listo, tu pedido quedó enviado: se suma a tu préstamo activo. Te avisan cuando el admin lo responda.' } : { ok: false, error: 'no se mandó (mirá el aviso en la pantalla)' };
+    }
     await enviarSolicitudPrestamo();
     return _clodiCerrado('presnuevo-capital') ? { ok: true, mensaje: 'Listo, tu pedido de préstamo quedó enviado. Te avisan cuando el admin lo responda.' } : { ok: false, error: 'no se mandó (mirá el aviso en la pantalla)' };
   },
@@ -9133,9 +9151,9 @@ async function renderMisPrestamos() {
 
   // ¿Ya tiene solicitud de préstamo pendiente?
   const { data: prestamosPend } = await sb.from('rrhh_prestamo_solicitud')
-    .select('id, monto_solicitado, cuotas_solicitadas, cuotas_opciones, solicitado_at, motivo')
+    .select('id, tipo, monto_solicitado, capital_adicional, cuotas_solicitadas, cuotas_opciones, solicitado_at, motivo')
     .eq('empleado_id', session.empleado_id)
-    .eq('tipo', 'prestamo_nuevo')
+    .in('tipo', ['prestamo_nuevo', 'refinanciacion'])   // (8-dic-2026) con préstamo activo el pedido va como refinanciación
     .eq('estado', 'pendiente')
     .order('solicitado_at', { ascending: false });
   const yaPidioPrestamo = (prestamosPend || []).length > 0;
@@ -9174,7 +9192,9 @@ async function renderMisPrestamos() {
           </div>
           ${yaPidioPrestamo && _solicPendiente ? `
             <div style="font-size:12px;color:#92400e;margin-top:6px;background:#fde68a;padding:6px 10px;border-radius:4px;">
-              📩 Solicitud pendiente: <strong>${fmt(_solicPendiente.monto_solicitado)}</strong> · opciones de <strong>${(_solicPendiente.cuotas_opciones || [_solicPendiente.cuotas_solicitadas]).join(' / ')}</strong> cuotas · enviada ${fmtFecha(_solicPendiente.solicitado_at?.slice(0,10))}
+              📩 Solicitud pendiente: ${_solicPendiente.tipo === 'refinanciacion'
+                ? `<strong>${fmt(_solicPendiente.capital_adicional)}</strong> · se suma a tu préstamo activo`
+                : `<strong>${fmt(_solicPendiente.monto_solicitado)}</strong> · opciones de <strong>${(_solicPendiente.cuotas_opciones || [_solicPendiente.cuotas_solicitadas]).join(' / ')}</strong> cuotas`} · enviada ${fmtFecha(_solicPendiente.solicitado_at?.slice(0,10))}
             </div>
           ` : ''}
         </div>
@@ -9541,7 +9561,31 @@ async function enviarSolicitudAdelantoSueldo() {
 // Estado de las opciones de cuotas (lista de números 1-12)
 let _opcionesCuotasPrestamo = [6];
 
+// (8-dic-2026, JP) Regla: quien ya tiene un préstamo activo no pide otro aparte; la plata nueva se suma al saldo
+// (refinanciación) y queda un solo préstamo. Devuelve el préstamo activo con más saldo ({ id, saldo, cuotas }) o null.
+// Los adelantos de sueldo (1 cuota sin interés) no cuentan.
+async function _prestamoActivoDe(empleadoId) {
+  if (!empleadoId) return null;
+  try {
+    const { data: ps } = await sb.from('rrhh_prestamo').select('id, cuotas_totales, tasa_mensual')
+      .eq('empleado_id', empleadoId).eq('estado', 'activo');
+    const cand = (ps || []).filter(p => !(Number(p.cuotas_totales) === 1 && Number(p.tasa_mensual || 0) === 0));
+    if (!cand.length) return null;
+    const { data: cs } = await sb.from('rrhh_prestamo_cuota').select('prestamo_id, monto_capital')
+      .in('prestamo_id', cand.map(p => p.id)).eq('estado', 'pendiente');
+    const por = {};
+    (cs || []).forEach(c => {
+      const o = (por[c.prestamo_id] = por[c.prestamo_id] || { id: c.prestamo_id, saldo: 0, cuotas: 0 });
+      o.saldo += Number(c.monto_capital || 0); o.cuotas++;
+    });
+    return Object.values(por).filter(o => o.saldo > 0).sort((a, b) => b.saldo - a.saldo)[0] || null;
+  } catch (_) { return null; }
+}
+
 async function abrirPedirPrestamo() {
+  // (8-dic-2026, JP) con un préstamo activo no se pide otro aparte: va como refinanciación (saldo + lo nuevo)
+  const _act = await _prestamoActivoDe(session.empleado_id);
+  if (_act) { abrirRefinanciarPrestamo(_act.id, _act.saldo); return; }
   _opcionesCuotasPrestamo = [6]; // default
   const topes = await _calcularTopesPrestamo(session.empleado_id);
   let topesHtml = '';
@@ -9754,19 +9798,20 @@ async function _buscarEncargadaIdParaPush(local) {
 function abrirRefinanciarPrestamo(prestamoId, saldoActual) {
   const fmt = (n) => '$' + Math.round(Number(n||0)).toLocaleString('es-AR');
   const html = `
-    <h3 style="margin:0 0 6px;">💸 Solicitar refinanciación</h3>
+    <h3 style="margin:0 0 6px;">💸 Pedir más plata sobre mi préstamo</h3>
     <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">
-      Saldo actual del préstamo: <strong>${fmt(saldoActual)}</strong>.<br>
-      Si admin aprueba, te va a generar una propuesta nueva por <strong>saldo + capital adicional</strong>.
+      Ya tenés un préstamo activo, con un saldo de <strong>${fmt(saldoActual)}</strong>.<br>
+      Lo que pidas <strong>se suma a ese saldo</strong> y queda un solo préstamo, con un plan de cuotas nuevo que te propone el admin.
     </div>
+    <input type="hidden" id="refi-prestamo-id" value="${prestamoId}">
     <div class="form-grid">
       <div class="form-row full">
-        <label>¿Cuánto capital adicional necesitás?</label>
+        <label>¿Cuánta plata necesitás?</label>
         <input type="text" inputmode="numeric" id="refi-capital" data-money placeholder="$100.000">
       </div>
       <div class="form-row full">
-        <label>¿En cuántas cuotas total querés pagar la nueva deuda?</label>
-        <input type="number" id="refi-cuotas" min="1" max="60" step="1" placeholder="12">
+        <label>¿En cuántas cuotas querés pagar todo? (1 a 12)</label>
+        <input type="number" id="refi-cuotas" min="1" max="12" step="1" placeholder="12">
       </div>
       <div class="form-row full">
         <label>Motivo (opcional)</label>
@@ -9783,11 +9828,18 @@ function abrirRefinanciarPrestamo(prestamoId, saldoActual) {
 }
 
 async function enviarSolicitudRefinanciacion(prestamoId) {
+  if (!personalCtx && await _gate('rrhh.pedidos_propios', 'enviarSolicitudRefinanciacion', arguments)) return;   // (8-dic-2026) mismo permiso del Hub que pedir un préstamo
   const cap = parseMoneyInput(document.getElementById('refi-capital'));
   const cuot = Number(document.getElementById('refi-cuotas').value);
   const motivo = (document.getElementById('refi-motivo').value || '').trim() || null;
-  if (!(cap > 0)) { toast('Capital adicional debe ser > 0', 'error'); return; }
-  if (!(cuot > 0)) { toast('Cuotas debe ser > 0', 'error'); return; }
+  if (!(cap > 0)) { toast('Cargá cuánta plata necesitás', 'error'); return; }
+  if (!(cuot >= 1 && cuot <= 12) || !Number.isInteger(cuot)) { toast('Las cuotas van de 1 a 12', 'error'); return; }
+  // (8-dic-2026) un solo pedido pendiente por vez, igual que con el préstamo nuevo
+  try {
+    const { data: _pend } = await sb.from('rrhh_prestamo_solicitud').select('id')
+      .eq('empleado_id', session.empleado_id).eq('tipo', 'refinanciacion').eq('estado', 'pendiente').limit(1);
+    if ((_pend || []).length) { toast('Ya tenés un pedido pendiente sobre tu préstamo. Esperá que el admin lo resuelva.', 'error'); return; }
+  } catch (_) {}
   try {
     const { data, error } = await sb.rpc('rrhh_solicitar_refinanciacion', {
       p_prestamo_id: prestamoId, p_capital_adicional: cap, p_cuotas: cuot, p_motivo: motivo
@@ -9805,8 +9857,19 @@ async function enviarSolicitudRefinanciacion(prestamoId) {
           { url: './#prestamos', tag: 'solic-prestamo-' + data?.solicitud_id }
         );
       }
+      // (8-dic-2026) aviso informativo a la encargada del local, igual que con el préstamo nuevo
+      if (session.empleadoData?.local) {
+        sb.functions.invoke('enviar-push', { body: {
+          local: session.empleadoData.local,
+          app: 'rrhh',
+          title: 'Solicitud de préstamo 🏦 (info)',
+          body: `${session.empleadoData?.nombre_completo || 'Una colaboradora'} de tu local pidió $${cap.toLocaleString('es-AR')} más sobre su préstamo activo. Lo resuelve JP — es solo para que estés al tanto.`,
+          tag: 'solic-prestamo-enc-' + (data?.solicitud_id || ''),
+        }}).catch(() => {});
+      }
     } catch(_) {}
     closeModal();
+    if (_personalFin()) return;   // (8-dic-2026) pedido propio desde la cuenta de oficina
     switchTab('mis-prestamos');
   } catch (e) {
     toast('Error: ' + (e.message || e), 'error');
@@ -22791,9 +22854,9 @@ async function renderPrestamosGerente() {
       const _yaPidioAdelantoEsteMes = (_adelPend || []).length > 0;
 
       const { data: _presPend } = await sb.from('rrhh_prestamo_solicitud')
-        .select('id, monto_solicitado, cuotas_opciones, cuotas_solicitadas, solicitado_at')
+        .select('id, tipo, monto_solicitado, capital_adicional, cuotas_opciones, cuotas_solicitadas, solicitado_at')
         .eq('empleado_id', _miEmpId)
-        .eq('tipo', 'prestamo_nuevo')
+        .in('tipo', ['prestamo_nuevo', 'refinanciacion'])   // (8-dic-2026) con préstamo activo el pedido va como refinanciación
         .eq('estado', 'pendiente')
         .order('solicitado_at', { ascending: false });
       const _yaPidioPrestamo = (_presPend || []).length > 0;
@@ -22831,7 +22894,9 @@ async function renderPrestamosGerente() {
               </div>
               ${_yaPidioPrestamo && _solicPendiente ? `
                 <div style="font-size:12px;color:#92400e;margin-top:6px;background:#fde68a;padding:6px 10px;border-radius:4px;">
-                  📩 Solicitud pendiente: <strong>${_fmtMon(_solicPendiente.monto_solicitado)}</strong> · opciones de <strong>${(_solicPendiente.cuotas_opciones || [_solicPendiente.cuotas_solicitadas]).join(' / ')}</strong> cuotas · enviada ${_fmtF(_solicPendiente.solicitado_at?.slice(0,10))}
+                  📩 Solicitud pendiente: ${_solicPendiente.tipo === 'refinanciacion'
+                    ? `<strong>${_fmtMon(_solicPendiente.capital_adicional)}</strong> · se suma a tu préstamo activo`
+                    : `<strong>${_fmtMon(_solicPendiente.monto_solicitado)}</strong> · opciones de <strong>${(_solicPendiente.cuotas_opciones || [_solicPendiente.cuotas_solicitadas]).join(' / ')}</strong> cuotas`} · enviada ${_fmtF(_solicPendiente.solicitado_at?.slice(0,10))}
                 </div>
               ` : ''}
             </div>
@@ -23989,6 +24054,11 @@ async function prestamoCrear() {
     if (!validacion.ok) {
       if (!confirm(`⚠ Atención topes:\n\n${validacion.warnings.join('\n')}\n\n¿Otorgar igual? (los topes son orientativos, vos decidís)`)) return;
     }
+  }
+  // (8-dic-2026, JP) Regla: con un préstamo activo, la plata nueva va como refinanciación (un solo préstamo).
+  if (!editandoIdAux && !esAdelantoSimple && !window._prestamoRefiSolicitudId) {
+    const _act = await _prestamoActivoDe(empId);
+    if (_act && !confirm(`⚠ Esta colaboradora ya tiene el préstamo #${_act.id} activo (saldo $${Math.round(_act.saldo).toLocaleString('es-AR')}).\n\nLa regla es sumarle la plata nueva con 💸 Refinanciar en ese préstamo, para que quede uno solo.\n\n¿Crear igual un préstamo APARTE?`)) return;
   }
 
   // Lookup del nombre de la colaboradora para los mensajes (best effort)
@@ -25852,7 +25922,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=102"></script>
+<script src="manuales.js?v=103"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
 <script src="liquidaciones.js?v=27"></script>

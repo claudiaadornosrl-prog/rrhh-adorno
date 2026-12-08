@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v586-manual-selector-tactil';
+const CACHE_VERSION = 'rrhh-v587-prestamo-siempre-refi';
 const ASSETS = [
   './',
   './index.html',
