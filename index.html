@@ -21468,13 +21468,16 @@ async function aumGerenteAplicarTodos(envioId, periodoAplica) {
 
       // 2. Buscar las borrador candidatas
       const { data: liqsBorrador } = await sb.from('rrhh_liquidacion')
-        .select('id, empleado_id, local, periodo, estado')
+        .select('id, empleado_id, local, periodo, estado, sac_recibo_neto')
         .in('empleado_id', empIdsAplicados)
         .gte('periodo', periodoAplica)
         .eq('estado', 'borrador');
 
+      // (11-dic-2026, JP) Con el SAC del estudio cargado, la liquidación NO se borra: el SAC es definitivo
+      // y se perdería (sus conceptos se borran en cascada). Esa fila se recalcula al generar la proforma.
       const idsABorrar = (liqsBorrador || [])
         .filter(l => !cerradosSet.has(`${l.local}|${l.periodo}`))
+        .filter(l => !(Number(l.sac_recibo_neto || 0) > 0))
         .map(l => l.id);
 
       if (idsABorrar.length > 0) {
@@ -25974,7 +25977,7 @@ else init();
 </script>
 <script src="recibos-pdf.js?v=19"></script>
 <script src="vacaciones-pdf.js?v=5"></script>
-<script src="manuales.js?v=104"></script>
+<script src="manuales.js?v=105"></script>
 <script src="exportaciones.js?v=9"></script>
 <script src="salary-workflow.js?v=9"></script>
 <script src="liquidaciones.js?v=27"></script>

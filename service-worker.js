@@ -4,7 +4,7 @@
 //  (no agresivo — para que JP siempre vea la última versión cuando hay red)
 // ═══════════════════════════════════════════════════════════════════════
 
-const CACHE_VERSION = 'rrhh-v588-refi-desglose';
+const CACHE_VERSION = 'rrhh-v589-sac-definitivo';
 const ASSETS = [
   './',
   './index.html',
