@@ -233,7 +233,7 @@ const MANUAL_ADMIN = [
       'En el celular, los íconos de Banco están dentro del menú ⋮ (arriba a la derecha), con su nombre. Las ventas del mes se ven solo en la pestaña Sueldo.',
       'Escala CCT: el sistema la busca sola en FAECYS. Cuando el estudio liquida con otros básicos, los cargamos a mano en la escala del mes con origen "manual" y ya no se pisan ni en proforma ni en definitivo.',
       'Pestaña Sueldo, 🔒 Cerrar mes: valida ventas, asistencias, aumentos y (desde el 2-dic-2026) que TODAS las liquidaciones del local estén en DEFINITIVO: con proformas no deja cerrar y dice a quién le falta (la monotributista no lleva recibo y no cuenta); marca las liquidaciones como firmadas, aplica las cuotas de préstamo, genera los borradores del mes siguiente y PUBLICA el resumen de sueldo a cada colaboradora (ver "Mi sueldo"). Desde el 3-nov-2026 cada encargada también puede cerrar el mes de SU local (ellas saben cuándo se firmaron y mandaron los papeles); reabrir sigue siendo solo tuyo: se vuelve a tocar el candado. El recordatorio del 5º día hábil te sigue llegando a vos si algún local quedó sin cerrar. Si cerrás con "Todos" solo se tocan los locales que siguen abiertos: los ya cerrados se saltean y el cartel te dice cuáles; si no queda ninguno abierto no hace nada.',
-      'Click en una celda de Fijo, Comisión, Premio, Viáticos, Feriado, Extras o Mercadería la edita a mano (queda en violeta como override y el recálculo no la pisa). La celda Ajustes abre el ajuste del mes: parte manual + adelantos de efectivo.',
+      'Click en una celda de Fijo, Comisión, Premio, Viáticos, Feriado, Extras o Mercadería la edita a mano (queda en violeta como override y el recálculo no la pisa). La celda Ajustes abre el ajuste del mes: parte manual + adelantos de efectivo − reintegros.',
       'Las ventas del mes se cargan arriba (o vienen del Sheets); la comisión se recalcula sola al abrir la grilla.',
       'Arriba a la izquierda cada local muestra su cierre con íconos: reloj = Asistencias, candado = mes de sueldos; naranja abierto, verde cerrado; la flecha te lleva al Resumen mensual para cerrar asistencias.',
     ],
@@ -263,11 +263,12 @@ const MANUAL_ADMIN = [
   },
   {
     tab: 'adelantos-ef', icon: '💸', titulo: 'Adelantos de efectivo',
-    desc: 'Retiros de plata o compras pagadas con la cuenta de la empresa (nafta con factura A, etc.) que se descuentan del efectivo del mes. No es una baja de sueldo.',
+    desc: 'Retiros de plata o compras pagadas con la cuenta de la empresa (nafta con factura A, etc.) que se descuentan del efectivo del mes, y reintegros de lo que pagaste vos por la empresa, que se suman. No cambia el sueldo.',
     pasos: [
       'La pantalla arranca filtrada en tu usuario (con el desplegable podés ver a otra colaboradora o a todas). ➕ carga un adelanto: colaboradora (por defecto vos), fecha, importe, tipo (retiro de efectivo o compra pagada por la empresa), concepto y, si querés, el comprobante.',
+      'Reintegro (desde el 13-dic-2026): es lo contrario del adelanto. Si pagaste algo de la empresa con tu plata, ➕ y elegí «La persona · reintegro»: cargás fecha, importe (en positivo), concepto y comprobante, y la empresa te lo devuelve sumándolo al efectivo del sueldo de ese mes. En la lista va en verde con + y los adelantos con −; abajo queda el neto del mes. Solo toca el sueldo: no registra el gasto en Tesorería ni en Gastos.',
       'Se imputa al mes que elijas; por defecto el último mes sin cerrar.',
-      'La suma del mes entra en la columna Ajustes de Liquidación y baja el Efectivo. Total, recibo y banco no cambian. En "Mi sueldo" aparece dentro de AJ.',
+      'La suma del mes (adelantos menos reintegros) entra en la columna Ajustes de Liquidación: los adelantos bajan el Efectivo y los reintegros lo suben. Si hay más reintegros que adelantos, Ajustes queda en negativo. Total, recibo y banco no cambian. En "Mi sueldo" aparece dentro de AJ.',
       'Pasando el mouse por la celda Ajustes de la grilla ves el detalle: cada adelanto con fecha, concepto e importe, y la parte manual. Click en la celda abre el ajuste para editar la parte manual. Borrar un adelanto devuelve el importe al efectivo.',
       'Si el mes de sueldos de ese local ya está cerrado (candado), el adelanto no entra: imputalo al mes siguiente o reabrí el mes.',
     ],

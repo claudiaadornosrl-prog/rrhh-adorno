@@ -1070,15 +1070,16 @@ async function renderLiquidaciones() {
               } },
             { id:'intereses', label:'Intereses',  sortKey:'intereses',  thOpts:{title:'Interés del/los préstamo(s) — se descuenta del Efectivo'},
               tdRender:(l,c)=>{ const intr = c.interesesPorEmpLiq[l.empleado_id] || 0; return `<td style="padding:8px;font-family:monospace;cursor:${intr>0?'pointer':'default'};color:${intr>0?'#d97706':'var(--muted)'};" ${intr>0?`onclick="liqVerPrestamoEmp(${l.empleado_id})"`:''} title="${intr>0?'Interés del préstamo — click para ver detalle del préstamo':'Sin interés este mes'}">${intr>0?'−'+c.fmt(intr):c.fmt(0)}</td>`; } },
-            { id:'ajustes',   label:'Ajustes',    sortKey:'ajustes',    thOpts:{title:'Ajuste manual + adelantos de efectivo del mes (se restan del efectivo). Click para editar. Hover para ver comentario.'},
+            { id:'ajustes',   label:'Ajustes',    sortKey:'ajustes',    thOpts:{title:'Ajuste manual + adelantos de efectivo del mes (se restan del efectivo) − reintegros (se suman). Click para editar. Hover para ver comentario.'},
               tdRender:(l,c)=>{
                 const ae = (c.adelEfPorEmpLiq || {})[l.empleado_id] || [];
                 const sumAe = ae.reduce((a, r) => a + Number(r.importe || 0), 0);
                 const lineas = [];
                 if (l.ajuste_comentario) lineas.push(l.ajuste_comentario);
                 if (ae.length) {
-                  lineas.push(`💸 Adelantos de efectivo: ${c.fmt(sumAe)}`);
-                  ae.forEach(r => lineas.push(`  • ${r.fecha.split('-').reverse().slice(0, 2).join('/')} ${r.concepto} · ${c.fmt(r.importe)}`));
+                  const signo = (n) => (Number(n) < 0 ? '+ ' : '− ') + c.fmt(Math.abs(Number(n)));   // (13-dic-2026) reintegro = importe negativo, suma al efectivo
+                  lineas.push(`💸 Adelantos y reintegros: ${signo(sumAe)}`);
+                  ae.forEach(r => lineas.push(`  • ${r.fecha.split('-').reverse().slice(0, 2).join('/')} ${r.tipo === 'reintegro' ? '↩️ ' : ''}${r.concepto} · ${signo(r.importe)}`));
                   if (Number(l.ajuste || 0) - sumAe !== 0) lineas.push(`🔧 Ajuste manual: ${c.fmt(Number(l.ajuste || 0) - sumAe)}`);
                 }
                 if (!lineas.length) lineas.push(c.isAdmin ? 'Click para cargar/editar ajuste' : 'Sin comentario');
