@@ -145,6 +145,57 @@ async function exportarGaliciaXLSX(local, periodo) {
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────
+// (15-dic-2026, JP) SAC (aguinaldo) → archivo PROPIO para el Galicia. El SAC se
+// paga separado del sueldo, así que no va en el de sueldos: sale de
+// `sac_recibo_neto` (el SAC del recibo que liquidó el estudio), solo junio/diciembre.
+// Mismo template (_galiciaWorkbook) y mismas reglas: cuenta de 14 dígitos,
+// concepto 01, sin centavos (redondeo para arriba, igual que sueldos).
+// ─────────────────────────────────────────────────────────────────────
+async function exportarSacGaliciaXLSX(local, periodo) {
+  if (await _gate('rrhh.exportar_banco', 'exportarSacGaliciaXLSX', arguments)) return;
+  try {
+    if (!window.XLSX) { toast('Falta SheetJS — recargá la página', 'error'); return; }
+    const [py, pm] = periodo.split('-');
+    if (Number(pm) !== 6 && Number(pm) !== 12) { toast('El SAC se paga en junio y diciembre', 'info'); return; }
+
+    let q = sb.from('rrhh_liquidacion')
+      .select('id, periodo, sac_recibo_neto, local, empleado:rrhh_empleados(id, apellido, nombre, nombre_completo, cuil, cuenta_galicia)')
+      .eq('periodo', periodo + '-01');
+    if (local && local !== 'todos') q = q.eq('local', local);
+    const { data: liqs, error } = await q;
+    if (error) { toast('Error: ' + error.message, 'error'); return; }
+
+    const filas = [];
+    const sinCuenta = [];
+    let totalImporte = 0;
+    for (const l of (liqs || []).sort((a,b) => (a.empleado?.apellido||'').localeCompare(b.empleado?.apellido||''))) {
+      const e = l.empleado;
+      const sac = Number(l.sac_recibo_neto || 0);
+      if (!e || sac <= 0) continue;
+      if (!e.cuenta_galicia) { sinCuenta.push(_galiciaNombre(e)); continue; }
+      const imp = Math.ceil(sac);
+      filas.push([String(e.cuenta_galicia).padStart(14, '0'), _galiciaNombre(e), imp, '01']);
+      totalImporte += imp;
+    }
+
+    if (filas.length === 0 && sinCuenta.length === 0) { toast('Todavía no hay SAC cargado en este mes', 'info'); return; }
+    if (filas.length === 0) { toast('Ninguna colaboradora con SAC tiene cuenta Galicia cargada', 'error'); return; }
+    if (sinCuenta.length > 0) {
+      const lista = sinCuenta.join('\n  • ');
+      if (!confirm(`⚠ ${sinCuenta.length} colaboradora(s) sin cuenta Galicia cargada quedan fuera del archivo:\n\n  • ${lista}\n\n¿Generar el archivo con las ${filas.length} restantes?`)) return;
+    }
+
+    const wb = _galiciaWorkbook(filas);
+    const localTxt = (local && local !== 'todos') ? local.toUpperCase() : 'TODOS';
+    XLSX.writeFile(wb, `SAC ${Number(pm)}-${py} - ${localTxt}.xls`, { bookType: 'biff8' });
+    toast(`✓ SAC: ${filas.length} acreditaciones — total ${'$' + Math.round(totalImporte).toLocaleString('es-AR')}`, 'success');
+  } catch(e) {
+    console.error(e);
+    toast('Error al exportar: ' + e.message, 'error');
+  }
+}
+
 // Adelantos del mes en curso → mismo template del Galicia que los sueldos.
 //
 // 🚨 (15-sep) Antes esto generaba un .xlsx con columnas CBU / CUIL /

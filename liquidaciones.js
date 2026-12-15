@@ -645,8 +645,11 @@ async function renderLiquidaciones() {
               <button type="button" class="liq-tb" data-tip="Exportar · Galicia, LSD ARCA, planilla blanca" aria-label="Exportar" onclick="liqToggleExportMenu(this, event)">📤</button>
               <div id="liq-export-menu" style="display:none;position:absolute;top:calc(100% + 4px);right:0;background:white;border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,0.12);min-width:220px;z-index:20;overflow:hidden;">
                 <button class="liq-export-item" onclick="liqCloseExportMenu();exportarGaliciaXLSX('${local}','${periodo}')" style="width:100%;text-align:left;padding:10px 14px;border:none;background:transparent;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:10px;" onmouseover="this.style.background='#f9fafb'" onmouseout="this.style.background='transparent'" title="Descargar .xlsx con formato Galicia Office para subir al portal">
-                  <span style="font-size:15px;">📤</span> <span><strong>Galicia</strong><br><span style="font-size:11px;color:var(--muted);">.xlsx para Office Banking</span></span>
+                  <span style="font-size:15px;">📤</span> <span><strong>Galicia sueldos</strong><br><span style="font-size:11px;color:var(--muted);">.xlsx para Office Banking</span></span>
                 </button>
+                ${esMesSAC ? `<button class="liq-export-item" onclick="liqCloseExportMenu();exportarSacGaliciaXLSX('${local}','${periodo}')" style="width:100%;text-align:left;padding:10px 14px;border:none;background:transparent;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:10px;border-top:1px solid var(--border);" onmouseover="this.style.background='#f9fafb'" onmouseout="this.style.background='transparent'" title="Archivo aparte para pagar el SAC (aguinaldo) por el Galicia: el SAC del recibo de cada una">
+                  <span style="font-size:15px;">🎁</span> <span><strong>Galicia SAC</strong><br><span style="font-size:11px;color:var(--muted);">aguinaldo, se paga aparte</span></span>
+                </button>` : ''}
                 <button class="liq-export-item" onclick="liqCloseExportMenu();generarLSDTxtAuto('${periodo}','${local}')" style="width:100%;text-align:left;padding:10px 14px;border:none;background:transparent;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:10px;border-top:1px solid var(--border);" onmouseover="this.style.background='#f9fafb'" onmouseout="this.style.background='transparent'" title="Libro de Sueldos Digital para ARCA (ex AFIP)">
                   <span style="font-size:15px;">📄</span> <span><strong>LSD ARCA</strong><br><span style="font-size:11px;color:var(--muted);">.txt Libro Sueldos Digital</span></span>
                 </button>
@@ -669,6 +672,7 @@ async function renderLiquidaciones() {
                 isAdmin ? ['✅', '3 · Definitivo', `liqGenerarDefinitivo('${local}','${periodo}')`] : null,
                 (isAdmin || isGerente || bancoOk) ? ['🖨️', 'Imprimir recibos', `descargarTodosRecibosCombinados('${local}','${periodo}')`] : null,
                 (isAdmin || bancoOk) ? ['📤', 'Exportar Galicia (.xlsx)', `exportarGaliciaXLSX('${local}','${periodo}')`] : null,
+                ((isAdmin || bancoOk) && esMesSAC) ? ['🎁', 'Exportar Galicia SAC (aguinaldo)', `exportarSacGaliciaXLSX('${local}','${periodo}')`] : null,
                 (isAdmin || bancoOk) ? ['📄', 'Exportar LSD ARCA (.txt)', `generarLSDTxtAuto('${periodo}','${local}')`] : null,
                 (isAdmin || bancoOk) ? ['📋', 'Planilla blanca (.xlsx)', `exportarPlanillaBlancaLiq('${local}','${periodo}')`] : null,
                 isAdmin ? ['🔄', 'Refrescar', `switchTab('liquidaciones')`] : null,
