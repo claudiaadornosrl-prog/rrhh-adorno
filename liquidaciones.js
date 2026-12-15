@@ -517,7 +517,7 @@ async function renderLiquidaciones() {
         case 'premios':    return l.premio_cobra ? Number(l.premio_monto || 0) : 0;
         case 'viaticos':   return Number(l.viaticos || 0);
         case 'feriado':    return Number(l.feriado_monto || 0);
-        case 'sac':        return sacPorEmp[l.empleado_id] || 0;
+        case 'sac':        return liqState.subTab === 'banco' ? Number(l.sac_recibo_neto || 0) : (sacPorEmp[l.empleado_id] || 0);   // (15-dic-2026, JP) en Banco, el SAC del recibo
         case 'extras':     return Number(l.extras || 0);
         case 'prestamos':  return prestamosPorEmpLiq[l.empleado_id] || 0;
         case 'adelantos':  return adelantosPorEmpLiq[l.empleado_id] || 0;
@@ -955,8 +955,14 @@ async function renderLiquidaciones() {
                 const cursor = c.isAdmin ? 'cursor:pointer;' : '';
                 return `<td style="padding:8px;font-family:monospace;${cursor}" ${click} title="${l.feriado_dias||0} feriado(s) × $${(l.feriado_monto && l.feriado_dias ? (+l.feriado_monto / +l.feriado_dias).toLocaleString('es-AR') : 0)}${c.isAdmin?'. Click para editar.':''}">${c.fmt(+l.feriado_monto || 0)}</td>`;
               } },
-            { id:'sac',       label:'SAC',        sortKey:'sac',        condition:c=>c.esMesSAC, thOpts:{title:'SAC = mejor bruto del semestre / 12 × meses trabajados'},
+            { id:'sac',       label:'SAC',        sortKey:'sac',        condition:c=>c.esMesSAC, thOpts:{title:'En Banco: SAC del recibo (el del estudio). En Sueldo: mejor bruto del semestre / 12 × meses trabajados'},
               tdRender:(l,c)=>{
+                // (15-dic-2026, JP) En Banco va solo la parte en blanco: el SAC del recibo (el que liquidó el estudio).
+                // El SAC sobre el sueldo completo es de la pestaña Sueldo.
+                if (liqState.subTab === 'banco') {
+                  const sacRec = Number(l.sac_recibo_neto || 0);
+                  return `<td style="padding:8px;font-family:monospace;color:${sacRec>0?'#7c3aed':'var(--muted)'};" title="SAC del recibo (neto), el que liquidó el estudio. Ya está sumado en Recibo y en Banco.">${sacRec>0?c.fmt(sacRec):'—'}</td>`;
+                }
                 const sac = c.sacPorEmpLiq[l.empleado_id] || 0;
                 const det = c.sacDetallePorEmpLiq && c.sacDetallePorEmpLiq[l.empleado_id];
                 let tip;
@@ -1253,7 +1259,7 @@ async function renderLiquidaciones() {
           const totPremio  = sumCol(l => (l.premio_cobra ? Number(l.premio_monto || 0) : 0));
           const totViat    = sumCol(l => Number(l.viaticos || 0));
           const totFeriado = sumCol(l => Number(l.feriado_monto || 0));
-          const totSac     = (liqs || []).reduce((s, l) => s + (sacPorEmp[l.empleado_id] || 0), 0);
+          const totSac     = (liqs || []).reduce((s, l) => s + (liqState.subTab === 'banco' ? Number(l.sac_recibo_neto || 0) : (sacPorEmp[l.empleado_id] || 0)), 0);   // (15-dic-2026) Banco: SAC del recibo
           const totExtras  = sumCol(l => Number(l.extras || 0));
           // Mapa por id-de-columna → contenido del td en el footer
           const totalsByCol = {
