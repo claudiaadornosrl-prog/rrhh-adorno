@@ -207,18 +207,47 @@ async function exportarSacGaliciaXLSX(local, periodo) {
 // Vive acá (y ya no en index.html) para que no se vuelvan a ir de tema:
 // los dos archivos del banco se arman en el mismo lugar.
 // ─────────────────────────────────────────────────────────────────────
+// (15-dic-2026, JP) Desde la cuenta de la oficina el archivo se baja con permiso de Marisa (o de un admin):
+// primero la cara (rrhh_adelantos_galicia_cara, con la sesión de la oficina) y si no, su usuario y clave
+// (rrhh_adelantos_galicia con la sesión de esa persona, en el cliente aparte). null = no autorizó.
+async function _adelantosGaliciaOficina() {
+  const cara = await _autorizarConCara({ rpc: 'rrhh_adelantos_galicia_cara', titulo: '📊 Adelantos Galicia' });
+  if (cara.cancel) return null;
+  if (cara.ok) {
+    auditLog('adelantos_galicia_autorizado', 'rrhh_prestamo', null, 'autoriza', null, `${cara.data.nombre} autorizó con la cara bajar el archivo de adelantos en la sesión de ${session.email}`);
+    return cara.data.filas || [];
+  }
+  const p = await _pedirUsuarioPersonal({ titulo: '📊 Adelantos Galicia', texto: '', boton: 'Autorizar' });
+  if (!p) return null;
+  try {
+    const { data, error } = await p.aux.rpc('rrhh_adelantos_galicia');
+    if (error) { toast(/permiso/i.test(error.message) ? 'Ese usuario no puede bajar el archivo de adelantos.' : 'Error: ' + error.message, 'error'); return null; }
+    auditLog('adelantos_galicia_autorizado', 'rrhh_prestamo', null, 'autoriza', null, `${p.email} autorizó con su clave bajar el archivo de adelantos en la sesión de ${session.email}`);
+    return data || [];
+  } finally {
+    try { await p.aux.auth.signOut({ scope: 'local' }); } catch (_) {}
+  }
+}
+
 async function exportarAdelantosGalicia() {
-  // Admin + la lista de emails habilitados (Marisa, con sus dos usuarios).
-  // Este chequeo es solo para dar un mensaje claro: quien decide de verdad es
-  // la RPC, que valida lo mismo del lado del servidor.
-  if (session.rol !== 'admin' && !session.puedeAdelantos) {
+  // Admin + la lista de emails habilitados (Marisa) bajan directo. La cuenta de la
+  // oficina, con permiso de ellas (cara o clave). Este chequeo es solo para dar un
+  // mensaje claro: quien decide de verdad es la base.
+  if (session.rol !== 'admin' && !session.puedeAdelantos && !session.oficina) {
     toast('No tenés permiso para bajar este archivo', 'error'); return;
   }
   try {
     if (!window.XLSX) { toast('Falta SheetJS — recargá la página', 'error'); return; }
 
-    const { data: rows, error } = await sb.rpc('rrhh_adelantos_galicia');
-    if (error) throw error;
+    let rows;
+    if (session.oficina) {
+      rows = await _adelantosGaliciaOficina();
+      if (rows === null) return;
+    } else {
+      const { data, error } = await sb.rpc('rrhh_adelantos_galicia');
+      if (error) throw error;
+      rows = data;
+    }
     if (!rows || rows.length === 0) {
       toast('No hay adelantos cargados este mes', 'info'); return;
     }
